@@ -7362,16 +7362,15 @@ int min_free_kbytes_sysctl_handler(struct ctl_table *table, int write,
 int watermark_scale_factor_sysctl_handler(struct ctl_table *table, int write,
 		void *buffer, size_t *length, loff_t *ppos)
 {
-	int rc;
+	if (write) {
+		int dummy = watermark_scale_factor;
+		struct ctl_table tmp = *table;
 
-	rc = proc_dointvec_minmax(table, write, buffer, length, ppos);
-	if (rc)
-		return rc;
+		tmp.data = &dummy;
+		return proc_dointvec_minmax(&tmp, write, buffer, length, ppos);
+	}
 
-	if (write)
-		setup_per_zone_wmarks();
-
-	return 0;
+	return proc_dointvec_minmax(table, write, buffer, length, ppos);
 }
 
 #ifdef CONFIG_NUMA
