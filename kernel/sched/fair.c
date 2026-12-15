@@ -6807,12 +6807,20 @@ boosted_cpu_util(int cpu, struct sched_walt_cpu_load *walt_load)
 static inline unsigned long
 boosted_task_util(struct task_struct *task)
 {
+#ifdef CONFIG_UCLAMP_TASK
+	unsigned long util = task_util_est(task);
+	unsigned long util_min = uclamp_eff_value(task, UCLAMP_MIN);
+	unsigned long util_max = uclamp_eff_value(task, UCLAMP_MAX);
+
+	return clamp(util, util_min, util_max);
+#else
 	unsigned long util = task_util_est(task);
 	long margin = schedtune_task_margin(task);
 
 	trace_sched_boost_task(task, util, margin);
 
 	return util + margin;
+#endif
 }
 
 static unsigned long cpu_util_without(int cpu, struct task_struct *p);
@@ -7378,7 +7386,13 @@ static inline bool task_fits_max(struct task_struct *p, int cpu)
 	if (is_min_capacity_cpu(cpu)) {
 		if (task_boost_policy(p) == SCHED_BOOST_ON_BIG ||
 			task_boost > 0 ||
+#ifdef CONFIG_SCHED_TUNE
 			schedtune_task_boost(p) > 0)
+#elif defined(CONFIG_UCLAMP_TASK)
+			uclamp_boosted(p))
+#else
+			false)
+#endif
 			return false;
 	} else { /* mid cap cpu */
 		if (task_boost > 1)
@@ -8168,7 +8182,13 @@ static int find_energy_efficient_cpu(struct sched_domain *sd,
 	int placement_boost = task_boost_policy(p);
 	u64 start_t = 0;
 	int next_cpu = -1, backup_cpu = -1;
+#ifdef CONFIG_SCHED_TUNE
 	int boosted = (schedtune_task_boost(p) > 0 || per_task_boost(p) > 0);
+#elif defined(CONFIG_UCLAMP_TASK)
+	int boosted = (uclamp_boosted(p) || per_task_boost(p) > 0);
+#else
+	int boosted = (per_task_boost(p) > 0);
+#endif
 
 	fbt_env.fastpath = 0;
 	fbt_env.need_idle = 0;
@@ -8239,7 +8259,13 @@ static int find_energy_efficient_cpu(struct sched_domain *sd,
 		 * all if(prefer_idle) blocks.
 		 */
 		prefer_idle = sched_feat(EAS_PREFER_IDLE) ?
+#ifdef CONFIG_SCHED_TUNE
 				(schedtune_prefer_idle(p) > 0) : 0;
+#elif defined(CONFIG_UCLAMP_TASK)
+				(uclamp_latency_sensitive(p) > 0) : 0;
+#else
+				0 : 0;
+#endif
 
 		eenv->max_cpu_count = EAS_CPU_BKP + 1;
 
@@ -8355,7 +8381,13 @@ static inline int wake_energy(struct task_struct *p, int prev_cpu,
 		 * Force prefer-idle tasks into the slow path, this may not happen
 		 * if none of the sd flags matched.
 		 */
+#ifdef CONFIG_SCHED_TUNE
 		if (schedtune_prefer_idle(p) > 0 && !sync)
+#elif defined(CONFIG_UCLAMP_TASK)
+		if (uclamp_latency_sensitive(p) > 0 && !sync)
+#else
+		if (0)
+#endif
 			return false;
 	}
 	return true;
@@ -12731,6 +12763,10 @@ const struct sched_class fair_sched_class = {
 
 #ifdef CONFIG_SCHED_WALT
 	.fixup_walt_sched_stats	= walt_fixup_sched_stats_fair,
+#endif
+
+#ifdef CONFIG_UCLAMP_TASK
+	.uclamp_enabled		= 1,
 #endif
 };
 
