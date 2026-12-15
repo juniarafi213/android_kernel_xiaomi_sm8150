@@ -321,7 +321,7 @@ enum print_reason {
 #define QC3P5_CHARGER_ICL	200000
 #endif
 
-#define MAIN_CHARGER_STOP_ICL	50000
+#define MAIN_CHARGER_STOP_ICL	500000
 #define ESR_WORK_TIME_2S	2000
 #define ESR_WORK_TIME_180S	180000
 
@@ -352,6 +352,8 @@ enum esr_work_status {
 /* for override ffc terminate current */
 #define OVERRIDE_FFC_TERM_CURRENT			820
 #endif
+
+extern bool skip_thermal;
 
 enum hvdcp3_type {
 	HVDCP3_NONE = 0,

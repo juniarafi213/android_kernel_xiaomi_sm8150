@@ -60,6 +60,9 @@ bool smblib_rsbux_low(struct smb_charger *chg, int r_thr);
 static int smblib_get_prop_typec_mode(struct smb_charger *chg);
 #endif
 
+bool skip_thermal = true;
+EXPORT_SYMBOL(skip_thermal);
+
 static void update_sw_icl_max(struct smb_charger *chg, int pst);
 static int smblib_get_prop_typec_mode(struct smb_charger *chg);
 #ifdef CONFIG_MACH_XIAOMI_SM8150
@@ -1029,7 +1032,7 @@ set_term:
 	smb5_config_iterm(chg, termi, 50);
 
 	rc = vote(chg->fcc_votable, PD_VERIFED_VOTER,
-			!enable, PD_UNVERIFED_CURRENT);
+			!enable && !skip_thermal, PD_UNVERIFED_CURRENT);
 
 	rc = vote(chg->fv_votable, PD_VERIFED_VOTER,
 			!enable, PD_UNVERIFED_VOLTAGE);
@@ -3563,6 +3566,9 @@ static int smblib_therm_charging(struct smb_charger *chg)
 	int thermal_fcc_ua = 0;
 	int rc;
 
+	if (skip_thermal)
+		chg->system_temp_level = 0;
+
 	if (chg->system_temp_level >= MAX_TEMP_LEVEL)
 		return 0;
 
@@ -3729,6 +3735,11 @@ static void smblib_thermal_setting_work(struct work_struct *work)
 	struct smb_charger *chg = container_of(work, struct smb_charger,
 						thermal_setting_work.work);
 
+	if (skip_thermal) {
+		chg->system_temp_level = 0;
+		chg->pps_thermal_level = 0;
+	}
+
 	if (chg->pps_thermal_level > chg->system_temp_level) {
 		if (chg->pps_thermal_level - chg->system_temp_level >= 2)
 			chg->pps_thermal_level -= 2;
@@ -3775,7 +3786,9 @@ int smblib_set_prop_system_temp_level(struct smb_charger *chg,
 	if (val->intval > chg->thermal_levels)
 		return -EINVAL;
 
-	chg->system_temp_level = val->intval;
+	chg->system_temp_level = skip_thermal ? 0 : val->intval;
+	if (skip_thermal)
+		chg->pps_thermal_level = 0;
 
 #if defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU)
 	if (!chg->use_bq_pump) {
@@ -3804,15 +3817,18 @@ int smblib_set_prop_system_temp_level(struct smb_charger *chg,
 	if (!chg->use_bq_pump && chg->cp_disable_votable)
 		vote(chg->cp_disable_votable, THERMAL_DAEMON_VOTER, false, 0);
 
-	if (chg->use_bq_pump
+	if (!skip_thermal && chg->use_bq_pump
 			&& chg->real_charger_type == POWER_SUPPLY_TYPE_USB_PD) {
 		if (chg->pps_fcc_therm_work_disabled) {
 			chg->pps_thermal_level = chg->system_temp_level;
 			smblib_therm_charging(chg);
 		} else
 			schedule_delayed_work(&chg->thermal_setting_work, 3 * HZ);
-	} else
+	} else {
+		if (skip_thermal && chg->use_bq_pump)
+			cancel_delayed_work(&chg->thermal_setting_work);
 		smblib_therm_charging(chg);
+	}
 #elif defined(CONFIG_MACH_XIAOMI_SM8150)
 	smblib_therm_charging(chg);
 #else
@@ -6540,7 +6556,7 @@ int smblib_set_prop_pd_active(struct smb_charger *chg,
 
 #ifdef CONFIG_MACH_XIAOMI_SM8150
 		/*set the icl to PD_UNVERIFED_CURRENT when pd is not verifed*/
-		if (!chg->pd_verifed) {
+		if (!chg->pd_verifed && !skip_thermal) {
 #if defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU)
 			rc = vote(chg->fcc_votable, PD_VERIFED_VOTER, true, PD_UNVERIFED_CURRENT);
 #else
@@ -6548,6 +6564,12 @@ int smblib_set_prop_pd_active(struct smb_charger *chg,
 #endif
 			if (rc < 0)
 				smblib_err(chg, "Couldn't unvote PD_VERIFED_VOTER, rc=%d\n", rc);
+		} else if (skip_thermal) {
+#if defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU)
+			vote(chg->fcc_votable, PD_VERIFED_VOTER, false, 0);
+#else
+			vote(chg->usb_icl_votable, PD_VERIFED_VOTER, false, 0);
+#endif
 		}
 #endif
 
@@ -9107,7 +9129,7 @@ static void typec_src_removal(struct smb_charger *chg)
 	vote(chg->fcc_votable, CLASSA_QC_FCC_VOTER, false, 0);
 #if defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU)
 	vote(chg->fcc_votable, PD_REMOVE_COMP_VOTER, false, 0);
-	vote(chg->fcc_votable, PD_VERIFED_VOTER, true, PD_UNVERIFED_CURRENT);
+	vote(chg->fcc_votable, PD_VERIFED_VOTER, !skip_thermal, PD_UNVERIFED_CURRENT);
 #endif
 	vote(chg->usb_icl_votable, QC_A_CP_ICL_MAX_VOTER, false, 0);
 	vote(chg->usb_icl_votable, QC2_UNSUPPORTED_VOTER, false, 0);
