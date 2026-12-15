@@ -33,6 +33,7 @@
 #include <linux/sysfs.h>
 #include <linux/debugfs.h>
 #include <linux/cpuhotplug.h>
+#include <linux/sizes.h>
 
 #include "zram_drv.h"
 
@@ -1721,6 +1722,9 @@ static ssize_t disksize_store(struct device *dev,
 	disksize = memparse(buf, NULL);
 	if (!disksize)
 		return -EINVAL;
+
+	if (disksize < (u64)SZ_1G * 4)
+		disksize = (u64)SZ_1G * 4;
 
 	down_write(&zram->init_lock);
 	if (init_done(zram)) {
