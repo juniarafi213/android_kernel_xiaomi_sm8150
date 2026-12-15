@@ -943,6 +943,26 @@ config UCLAMP_TASK_GROUP
 
 	  If in doubt, say N.
 
+config UCLAMP_ASSIST
+	bool "Initialize default UClamp values for Android cpuctl groups"
+	depends on UCLAMP_TASK_GROUP
+	default n
+	help
+	  Automatically sets balanced default uclamp.min, uclamp.max, and
+	  uclamp.latency_sensitive values when standard Android /dev/cpuctl
+	  task groups are created, while still allowing userspace overrides.
+
+config SCHED_TUNE_UCLAMP_BRIDGE
+	bool "Bridge legacy /dev/stune cgroup controller to UClamp"
+	depends on UCLAMP_TASK_GROUP && !SCHED_TUNE
+	default n
+	help
+	  Provides a lightweight schedtune cgroup controller that translates
+	  /dev/stune group membership and boost/prefer_idle writes into UClamp
+	  constraints whenever tasks remain in the root /dev/cpuctl group.
+	  Allows ROMs using legacy task_profiles (first_api_level <= 30) to
+	  benefit from UClamp without external modules or scripts.
+
 config CGROUP_PIDS
 	bool "PIDs controller"
 	help

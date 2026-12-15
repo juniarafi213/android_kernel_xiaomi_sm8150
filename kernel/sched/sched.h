@@ -2680,6 +2680,15 @@ static inline bool uclamp_boosted(struct task_struct *p)
 }
 #endif /* CONFIG_UCLAMP_TASK */
 
+#ifdef CONFIG_SCHED_TUNE_UCLAMP_BRIDGE
+bool schedtune_uclamp_task_bounds(struct task_struct *p,
+				  unsigned int *min_val,
+				  unsigned int *max_val);
+bool schedtune_uclamp_latency_sensitive(struct task_struct *p);
+void uclamp_update_active_task(struct task_struct *p);
+void uclamp_update_active_tasks_css(struct cgroup_subsys_state *css);
+#endif
+
 #ifdef CONFIG_UCLAMP_TASK_GROUP
 static inline bool uclamp_latency_sensitive(struct task_struct *p)
 {
@@ -2694,10 +2703,18 @@ static inline bool uclamp_latency_sensitive(struct task_struct *p)
 		return false;
 	}
 	tg = container_of(css, struct task_group, css);
-	ls = tg->latency_sensitive;
+	if (tg != &root_task_group) {
+		ls = tg->latency_sensitive;
+		rcu_read_unlock();
+		return ls;
+	}
 	rcu_read_unlock();
 
-	return ls;
+#ifdef CONFIG_SCHED_TUNE_UCLAMP_BRIDGE
+	return schedtune_uclamp_latency_sensitive(p);
+#else
+	return false;
+#endif
 }
 #else
 static inline bool uclamp_latency_sensitive(struct task_struct *p)

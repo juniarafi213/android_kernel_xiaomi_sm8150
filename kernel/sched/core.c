@@ -972,12 +972,21 @@ uclamp_tg_restrict(struct task_struct *p, enum uclamp_id clamp_id)
 
 	/*
 	 * Tasks in autogroups or root task group will be
-	 * restricted by system defaults.
+	 * restricted by system defaults (or by the bridged schedtune
+	 * cgroup when tasks stay in root /dev/cpuctl).
 	 */
 	if (task_group_is_autogroup(task_group(p)))
 		return uc_req;
-	if (task_group(p) == &root_task_group)
+	if (task_group(p) == &root_task_group) {
+#ifdef CONFIG_SCHED_TUNE_UCLAMP_BRIDGE
+		if (!schedtune_uclamp_task_bounds(p, &tg_min, &tg_max))
+			return uc_req;
+		value = uc_req.value;
+		value = clamp(value, tg_min, tg_max);
+		uclamp_se_set(&uc_req, value, false);
+#endif
 		return uc_req;
+	}
 
 	tg_min = READ_ONCE(task_group(p)->uclamp[UCLAMP_MIN]).value;
 	tg_max = READ_ONCE(task_group(p)->uclamp[UCLAMP_MAX]).value;
@@ -1182,6 +1191,25 @@ static inline void uclamp_rq_dec(struct rq *rq, struct task_struct *p)
 }
 
 static inline void
+uclamp_rq_reinc_id(struct rq *rq, struct task_struct *p,
+		   enum uclamp_id clamp_id)
+{
+	if (!p->uclamp[clamp_id].active)
+		return;
+
+	uclamp_rq_dec_id(rq, p, clamp_id);
+	uclamp_rq_inc_id(rq, p, clamp_id);
+
+	/*
+	 * Make sure to clear the idle flag if we've transiently
+	 * reached 0 active tasks on rq.
+	 */
+	if (clamp_id == UCLAMP_MAX &&
+	    (rq->uclamp_flags & UCLAMP_FLAG_IDLE))
+		rq->uclamp_flags &= ~UCLAMP_FLAG_IDLE;
+}
+
+static inline void
 uclamp_update_active(struct task_struct *p, enum uclamp_id clamp_id)
 {
 	struct rq_flags rf;
@@ -1203,18 +1231,7 @@ uclamp_update_active(struct task_struct *p, enum uclamp_id clamp_id)
 	 * affecting a valid clamp bucket, the next time it's enqueued,
 	 * it will already see the updated clamp bucket value.
 	 */
-	if (p->uclamp[clamp_id].active) {
-		uclamp_rq_dec_id(rq, p, clamp_id);
-		uclamp_rq_inc_id(rq, p, clamp_id);
-
-		/*
-		 * Make sure to clear the idle flag if we've transiently
-		 * reached 0 active tasks on rq.
-		 */
-		if (clamp_id == UCLAMP_MAX &&
-		    (rq->uclamp_flags & UCLAMP_FLAG_IDLE))
-			rq->uclamp_flags &= ~UCLAMP_FLAG_IDLE;
-	}
+	uclamp_rq_reinc_id(rq, p, clamp_id);
 
 	task_rq_unlock(rq, p, &rf);
 }
@@ -1237,6 +1254,34 @@ uclamp_update_active_tasks(struct cgroup_subsys_state *css,
 	}
 	css_task_iter_end(&it);
 }
+
+#ifdef CONFIG_SCHED_TUNE_UCLAMP_BRIDGE
+void uclamp_update_active_task(struct task_struct *p)
+{
+	enum uclamp_id clamp_id;
+	struct rq_flags rf;
+	struct rq *rq;
+
+	if (!uclamp_is_used())
+		return;
+
+	rq = task_rq_lock(p, &rf);
+	for_each_clamp_id(clamp_id)
+		uclamp_rq_reinc_id(rq, p, clamp_id);
+	task_rq_unlock(rq, p, &rf);
+}
+
+void uclamp_update_active_tasks_css(struct cgroup_subsys_state *css)
+{
+	struct css_task_iter it;
+	struct task_struct *p;
+
+	css_task_iter_start(css, 0, &it);
+	while ((p = css_task_iter_next(&it)))
+		uclamp_update_active_task(p);
+	css_task_iter_end(&it);
+}
+#endif /* CONFIG_SCHED_TUNE_UCLAMP_BRIDGE */
 
 static void cpu_util_update_eff(struct cgroup_subsys_state *css);
 static void uclamp_update_root_tg(void)
@@ -7936,6 +7981,10 @@ cpu_cgroup_css_alloc(struct cgroup_subsys_state *parent_css)
 	return &tg->css;
 }
 
+#ifdef CONFIG_UCLAMP_ASSIST
+static void uclamp_assist_apply(struct cgroup_subsys_state *css);
+#endif
+
 /* Expose task group only after completing cgroup initialization */
 static int cpu_cgroup_css_online(struct cgroup_subsys_state *css)
 {
@@ -7951,6 +8000,9 @@ static int cpu_cgroup_css_online(struct cgroup_subsys_state *css)
 		cpu_util_update_eff(css);
 		rcu_read_unlock();
 		mutex_unlock(&uclamp_mutex);
+#ifdef CONFIG_UCLAMP_ASSIST
+		uclamp_assist_apply(css);
+#endif
 #endif
 	}
 	return 0;
@@ -8223,6 +8275,72 @@ static u64 cpu_uclamp_ls_read_u64(struct cgroup_subsys_state *css,
 
 	return (u64) tg->latency_sensitive;
 }
+
+#ifdef CONFIG_UCLAMP_ASSIST
+struct uclamp_assist_default {
+	const char *name;
+	unsigned int min_pct;
+	unsigned int max_pct;
+	unsigned int latency_sensitive;
+};
+
+static void uclamp_assist_apply(struct cgroup_subsys_state *css)
+{
+	static const struct uclamp_assist_default defaults[] = {
+		{ "top-app",           0, 100, 1 },
+		{ "rt",                0, 100, 0 },
+		{ "camera-daemon",     0, 100, 1 },
+		{ "nnapi-hal",         1, 100, 1 },
+		{ "foreground",        0,  80, 0 },
+		{ "foreground_window", 0,  80, 0 },
+		{ "system",            0, 100, 0 },
+		{ "system-background", 0,  50, 0 },
+		{ "background",        0,  35, 0 },
+		{ "dex2oat",           0,  40, 0 },
+	};
+	struct task_group *tg = css_tg(css);
+	const char *name;
+	size_t i;
+
+	if (!css->cgroup->kn || !css->cgroup->kn->name)
+		return;
+
+	name = css->cgroup->kn->name;
+
+	for (i = 0; i < ARRAY_SIZE(defaults); i++) {
+		const struct uclamp_assist_default *d = &defaults[i];
+		u64 min_util, max_util;
+
+		if (strcmp(name, d->name))
+			continue;
+
+		sched_uclamp_enable();
+
+		min_util = DIV_ROUND_CLOSEST_ULL((u64)d->min_pct << SCHED_CAPACITY_SHIFT, 100);
+		max_util = (d->max_pct >= 100)
+			? SCHED_CAPACITY_SCALE
+			: DIV_ROUND_CLOSEST_ULL((u64)d->max_pct << SCHED_CAPACITY_SHIFT, 100);
+
+		mutex_lock(&uclamp_mutex);
+		rcu_read_lock();
+
+		uclamp_se_set(&tg->uclamp_req[UCLAMP_MIN], min_util, false);
+		uclamp_se_set(&tg->uclamp_req[UCLAMP_MAX], max_util, false);
+		tg->uclamp_pct[UCLAMP_MIN] = d->min_pct * POW10(UCLAMP_PERCENT_SHIFT);
+		tg->uclamp_pct[UCLAMP_MAX] = d->max_pct * POW10(UCLAMP_PERCENT_SHIFT);
+		tg->latency_sensitive = d->latency_sensitive;
+
+		cpu_util_update_eff(css);
+
+		rcu_read_unlock();
+		mutex_unlock(&uclamp_mutex);
+
+		pr_info("uclamp_assist: %s -> min=%u%% max=%u%% ls=%u\n",
+			d->name, d->min_pct, d->max_pct, d->latency_sensitive);
+		return;
+	}
+}
+#endif /* CONFIG_UCLAMP_ASSIST */
 #endif /* CONFIG_UCLAMP_TASK_GROUP */
 
 #ifdef CONFIG_FAIR_GROUP_SCHED
