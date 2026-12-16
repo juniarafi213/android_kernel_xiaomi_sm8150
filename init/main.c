@@ -78,7 +78,7 @@
 #include <linux/pti.h>
 #include <linux/blkdev.h>
 #include <linux/elevator.h>
-#include <linux/sched_clock.h>
+#include <linux/sched/clock.h>
 #include <linux/sched/task.h>
 #include <linux/sched/task_stack.h>
 #include <linux/context_tracking.h>
@@ -650,7 +650,6 @@ asmlinkage __visible void __init start_kernel(void)
 	kfence_init();
 	boot_init_stack_canary();
 
-	sched_clock_postinit();
 	printk_safe_init();
 	perf_event_init();
 	profile_init();
@@ -660,6 +659,7 @@ asmlinkage __visible void __init start_kernel(void)
 	local_irq_enable();
 
 	kmem_cache_init_late();
+	sched_clock_init();
 
 	/*
 	 * HACK ALERT! This is early. We're enabling the console before
