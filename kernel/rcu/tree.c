@@ -58,6 +58,7 @@
 #include <linux/trace_events.h>
 #include <linux/suspend.h>
 #include <linux/ftrace.h>
+#include <linux/sched/isolation.h>
 
 #include "tree.h"
 #include "rcu.h"

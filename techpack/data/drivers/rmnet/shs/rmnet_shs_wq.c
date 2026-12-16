@@ -1229,15 +1229,15 @@ int rmnet_shs_wq_check_cpu_move_for_ep(u16 current_cpu, u16 dest_cpu,
 	       "cpu isolation_mask = 0x%x | ep_rps_mask = 0x%x | "
 	       "cpu_online(dest) = %d cpu_in_rps_mask = %d | "
 	       "cpu isolated(dest) = %d",
-	       current_cpu, dest_cpu, __cpu_isolated_mask, ep->rps_config_msk,
-	       cpu_online(dest_cpu), cpu_in_rps_mask, cpu_isolated(dest_cpu));
+	       current_cpu, dest_cpu, 0, ep->rps_config_msk,
+	       cpu_online(dest_cpu), cpu_in_rps_mask, 0);
 
 	/* We cannot move to dest cpu if the cur cpu is the same,
 	 * the dest cpu is offline, dest cpu is not in the rps mask,
 	 * or if the dest cpu is isolated
 	 */
 	if (current_cpu == dest_cpu || !cpu_online(dest_cpu) ||
-	    !cpu_in_rps_mask || cpu_isolated(dest_cpu)) {
+	    !cpu_in_rps_mask) {
 		return 0;
 	}
 
@@ -1403,7 +1403,7 @@ void rmnet_shs_wq_debug_print_flows(void)
 		       cpu_node->qhead_diff, cpu_node->qhead_total,
 		       cpu_node->qhead_start,
 		       cpu_node->qhead, cpu_node->last_qhead,
-		       cpu_isolated(cpu_num));
+		       0);
 
 		list_for_each_entry(hnode,
 				    &rmnet_shs_wq_hstat_tbl,

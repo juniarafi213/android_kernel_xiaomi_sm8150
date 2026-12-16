@@ -945,18 +945,6 @@ struct cfs_rq *__trace_sched_group_cfs_rq(struct sched_entity *se)
 }
 #endif /* CREATE_TRACE_POINTS */
 
-#ifdef CONFIG_SCHED_WALT
-extern unsigned int sysctl_sched_use_walt_cpu_util;
-extern unsigned int sysctl_sched_use_walt_task_util;
-extern unsigned int sched_ravg_window;
-extern unsigned int walt_disabled;
-
-#define walt_util(util_var, demand_sum) {\
-	u64 sum = demand_sum << SCHED_CAPACITY_SHIFT;\
-	do_div(sum, sched_ravg_window);\
-	util_var = (typeof(util_var))sum;\
-	}
-#endif
 
 /*
  * Tracepoint for cfs_rq load tracking:
@@ -972,32 +960,22 @@ TRACE_EVENT(sched_load_cfs_rq,
 		__dynamic_array(char,		path,
 				__trace_sched_path(cfs_rq, NULL, 0)	)
 		__field(	unsigned long,	load			)
+		//__field(	unsigned long,	rbl_load		)
 		__field(	unsigned long,	util			)
-		__field(	unsigned long,	util_pelt          	)
-		__field(	unsigned long,	util_walt          	)
 	),
 
 	TP_fast_assign(
 		__entry->cpu	= __trace_sched_cpu(cfs_rq, NULL);
 		__trace_sched_path(cfs_rq, __get_dynamic_array(path),
 				   __get_dynamic_array_len(path));
-		__entry->load	= cfs_rq->runnable_load_avg;
+		__entry->load	= cfs_rq->avg.load_avg;
+		//__entry->rbl_load 	= cfs_rq->avg.runnable_load_avg;
 		__entry->util	= cfs_rq->avg.util_avg;
-		__entry->util_pelt = cfs_rq->avg.util_avg;
-		__entry->util_walt = 0;
-#ifdef CONFIG_SCHED_WALT
-		if (&cfs_rq->rq->cfs == cfs_rq) {
-			walt_util(__entry->util_walt,
-				  cfs_rq->rq->prev_runnable_sum);
-			if (!walt_disabled && sysctl_sched_use_walt_cpu_util)
-				__entry->util = __entry->util_walt;
-		}
-#endif
 	),
 
-	TP_printk("cpu=%d path=%s load=%lu util=%lu util_pelt=%lu util_walt=%lu",
-		  __entry->cpu, __get_str(path), __entry->load, __entry->util,
-		  __entry->util_pelt, __entry->util_walt)
+	TP_printk("cpu=%d path=%s load=%lu util=%lu",
+		  __entry->cpu, __get_str(path), __entry->load,
+		  __entry->util)
 );
 
 /*
@@ -1018,11 +996,10 @@ TRACE_EVENT(sched_load_rt_rq,
 
 	TP_fast_assign(
 		__entry->cpu	= cpu;
-		__entry->util	= rt_rq->avg.util_avg;
 	),
 
-	TP_printk("cpu=%d util=%lu", __entry->cpu,
-		  __entry->util)
+	TP_printk("cpu=%d ", __entry->cpu
+		  )
 );
 
 /*
@@ -1061,14 +1038,6 @@ TRACE_EVENT(sched_load_se,
 		__entry->util = se->avg.util_avg;
 		__entry->util_pelt  = __entry->util;
 		__entry->util_walt  = 0;
-#ifdef CONFIG_SCHED_WALT
-		if (!se->my_q) {
-			struct task_struct *p = container_of(se, struct task_struct, se);
-			__entry->util_walt = p->ravg.demand / (sched_ravg_window >> SCHED_CAPACITY_SHIFT);
-			if (!walt_disabled && sysctl_sched_use_walt_task_util)
-				__entry->util = __entry->util_walt;
-		}
-#endif
 	),
 
 	TP_printk("cpu=%d path=%s comm=%s pid=%d load=%lu util=%lu util_pelt=%lu util_walt=%u",
@@ -1171,7 +1140,7 @@ TRACE_EVENT(core_ctl_set_busy,
 		__entry->busy = busy;
 		__entry->old_is_busy = old_is_busy;
 		__entry->is_busy = is_busy;
-		__entry->high_irqload = sched_cpu_high_irqload(cpu);
+		__entry->high_irqload = 0;
 	),
 	TP_printk("cpu=%u, busy=%u, old_is_busy=%u, new_is_busy=%u high_irqload=%d",
 		  __entry->cpu, __entry->busy, __entry->old_is_busy,
@@ -1488,11 +1457,11 @@ TRACE_EVENT(sched_cpu_util,
 		__entry->capacity		= capacity_of(cpu);
 		__entry->capacity_orig		= capacity_orig_of(cpu);
 		__entry->idle_state		= idle_get_state_idx(cpu_rq(cpu));
-		__entry->irqload		= sched_irqload(cpu);
+		__entry->irqload		= 0;
 		__entry->online			= cpu_online(cpu);
-		__entry->isolated		= cpu_isolated(cpu);
+		__entry->isolated		= 0;
 		__entry->reserved		= is_reserved(cpu);
-		__entry->high_irq_load		= sched_cpu_high_irqload(cpu);
+		__entry->high_irq_load		= 0;
 	),
 
 	TP_printk("cpu=%d nr_running=%d cpu_util=%ld cpu_util_cum=%ld capacity_curr=%u capacity=%u capacity_orig=%u idle_state=%d irqload=%llu online=%u, isolated=%u, reserved=%u, high_irq_load=%u",
@@ -1649,8 +1618,6 @@ TRACE_EVENT(sched_isolate,
 		__entry->requested_cpu, __entry->isolated_cpus,
 		__entry->time, __entry->isolate)
 );
-
-#include "walt.h"
 
 #endif /* CONFIG_SMP */
 
