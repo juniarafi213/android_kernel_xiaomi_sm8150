@@ -354,16 +354,6 @@ static int cpu_uevent(struct device *dev, struct kobj_uevent_env *env)
 }
 #endif
 
-static int cpu_dev_pm_unset_is_prepared(unsigned int cpu)
-{
-	struct device *cpu_dev = get_cpu_device(cpu);
-
-	if (cpu_dev)
-		cpu_dev->power.is_prepared = false;
-
-	return 0;
-}
-
 /*
  * register_cpu - Setup a sysfs device for a CPU.
  * @cpu - cpu->hotpluggable field set to 1 will generate a control file in
