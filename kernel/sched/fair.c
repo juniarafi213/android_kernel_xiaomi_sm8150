@@ -150,7 +150,7 @@ unsigned int __read_mostly sysctl_sched_energy_aware = 1;
 unsigned int sysctl_sched_wakeup_granularity		= 1000000UL;
 unsigned int normalized_sysctl_sched_wakeup_granularity	= 1000000UL;
 
-const_debug unsigned int sysctl_sched_migration_cost	= 500000UL;
+const_debug unsigned int sysctl_sched_migration_cost	= 0;
 DEFINE_PER_CPU_READ_MOSTLY(int, sched_load_boost);
 
 #ifdef CONFIG_SCHED_WALT
@@ -7365,13 +7365,39 @@ static inline bool task_fits_capacity(struct task_struct *p,
 					int cpu)
 {
 	unsigned int margin;
+#ifdef CONFIG_UCLAMP_TASK
+	unsigned long util, uclamp_min, uclamp_max;
+	bool fits, uclamp_max_fits;
+#endif
 
 	if (capacity_orig_of(task_cpu(p)) > capacity_orig_of(cpu))
 		margin = sched_capacity_margin_down[task_cpu(p)];
 	else
 		margin = sched_capacity_margin_up[task_cpu(p)];
 
+#ifdef CONFIG_UCLAMP_TASK
+	util = task_util_est(p);
+	fits = (capacity * 1024) > (util * margin);
+
+	if (!uclamp_is_used())
+		return fits;
+
+	uclamp_min = uclamp_eff_value(p, UCLAMP_MIN);
+	uclamp_max = uclamp_eff_value(p, UCLAMP_MAX);
+
+	uclamp_max_fits = ((unsigned long)capacity == SCHED_CAPACITY_SCALE) &&
+			  (uclamp_max == SCHED_CAPACITY_SCALE);
+	uclamp_max_fits = !uclamp_max_fits && (uclamp_max <= (unsigned long)capacity);
+	fits = fits || uclamp_max_fits;
+
+	uclamp_min = min(uclamp_min, uclamp_max);
+	if (util < uclamp_min && (unsigned long)capacity != SCHED_CAPACITY_SCALE)
+		fits = fits && (uclamp_min <= (unsigned long)capacity);
+
+	return fits;
+#else
 	return capacity * 1024 > boosted_task_util(p) * margin;
+#endif
 }
 
 static inline bool task_fits_max(struct task_struct *p, int cpu)
@@ -7389,7 +7415,7 @@ static inline bool task_fits_max(struct task_struct *p, int cpu)
 #ifdef CONFIG_SCHED_TUNE
 			schedtune_task_boost(p) > 0)
 #elif defined(CONFIG_UCLAMP_TASK)
-			uclamp_boosted(p))
+			false)
 #else
 			false)
 #endif
@@ -10680,6 +10706,15 @@ static struct sched_group *find_busiest_group(struct lb_env *env)
 	 */
 	update_sd_lb_stats(env, &sds);
 
+	local = &sds.local_stat;
+	busiest = &sds.busiest_stat;
+
+	if (sds.busiest && busiest->sum_nr_running &&
+	    busiest->group_type == group_misfit_task &&
+	    capacity_orig_of(env->dst_cpu) >
+	    capacity_orig_of(group_first_cpu(sds.busiest)))
+		goto force_balance;
+
 	if (energy_aware() && !sd_overutilized(env->sd)) {
 		int cpu_local, cpu_busiest;
 		unsigned long capacity_local, capacity_busiest;
@@ -10703,9 +10738,6 @@ static struct sched_group *find_busiest_group(struct lb_env *env)
 				goto out_balanced;
 		}
 	}
-
-	local = &sds.local_stat;
-	busiest = &sds.busiest_stat;
 
 	/* ASYM feature bypasses nice load balance check */
 	if (check_asym_packing(env, &sds))

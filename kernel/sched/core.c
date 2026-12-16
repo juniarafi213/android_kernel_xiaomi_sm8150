@@ -1071,6 +1071,77 @@ static inline void uclamp_rq_inc_id(struct rq *rq, struct task_struct *p,
 		WRITE_ONCE(uc_rq->value, uc_se->value);
 }
 
+static inline void uclamp_rq_bucket_update(struct rq *rq, struct task_struct *p,
+					   enum uclamp_id clamp_id)
+{
+	struct uclamp_rq *uc_rq = &rq->uclamp[clamp_id];
+	struct uclamp_se *uc_se = &p->uclamp[clamp_id];
+	struct uclamp_bucket *bucket;
+	unsigned int rq_clamp, bucket_value;
+	struct task_struct *t;
+
+	bucket = &uc_rq->bucket[uc_se->bucket_id];
+	bucket_value = bucket->value;
+	rq_clamp = READ_ONCE(uc_rq->value);
+
+	/*
+	 * No update is needed if the bucket is empty, only the dequeued task
+	 * was on the rq, its clamp wasn't the bucket max, or its clamp is 0.
+	 */
+	if (bucket->tasks == 0 || rq->nr_running <= 1 ||
+	    bucket_value != uc_se->value || uc_se->value == 0)
+		return;
+
+	bucket_value = uclamp_bucket_base_value(uc_se->value);
+	/* Search remaining runnable CFS tasks in the same bucket */
+	list_for_each_entry(t, &rq->cfs_tasks, se.group_node) {
+		struct uclamp_se *uc_se_t = &t->uclamp[clamp_id];
+
+		if (t == p || uc_se_t->bucket_id != uc_se->bucket_id)
+			continue;
+		if (uc_se_t->value == uc_se->value)
+			return;
+		if (uc_se_t->value > bucket_value)
+			bucket_value = uc_se_t->value;
+	}
+
+	if (rq->rt.rt_nr_running > 0) {
+		struct rt_prio_array *array = &rq->rt.active;
+		struct sched_rt_entity *rt_se = NULL;
+		struct list_head *queue;
+		int idx;
+
+		if (rq->rt.rt_nr_running == 1 && rt_task(p))
+			goto out;
+		for_each_set_bit(idx, array->bitmap, MAX_RT_PRIO) {
+			if (WARN_ON_ONCE(idx >= MAX_RT_PRIO))
+				goto out;
+
+			queue = array->queue + idx;
+			list_for_each_entry(rt_se, queue, run_list) {
+				if (rt_entity_is_task(rt_se)) {
+					struct uclamp_se *uc_se_t;
+
+					t = container_of(rt_se, struct task_struct, rt);
+					uc_se_t = &t->uclamp[clamp_id];
+
+					if (t == p || uc_se_t->bucket_id != uc_se->bucket_id)
+						continue;
+					if (uc_se_t->value == uc_se->value)
+						return;
+					if (uc_se_t->value > bucket_value)
+						bucket_value = uc_se_t->value;
+				}
+			}
+		}
+	}
+out:
+	if (rq_clamp == bucket->value)
+		WRITE_ONCE(uc_rq->value, bucket_value);
+
+	bucket->value = bucket_value;
+}
+
 /*
  * When a task is dequeued from a rq, the clamp bucket refcounted by the task
  * is released. If this is the last task reference counting the rq's max
@@ -1126,13 +1197,13 @@ static inline void uclamp_rq_dec_id(struct rq *rq, struct task_struct *p,
 	uc_se->active = false;
 
 	/*
-	 * Keep "local max aggregation" simple and accept to (possibly)
-	 * overboost some RUNNABLE tasks in the same bucket.
-	 * The rq clamp bucket value is reset to its base value whenever
-	 * there are no more RUNNABLE tasks refcounting it.
+	 * Refresh remaining bucket max value when other RUNNABLE tasks stay in
+	 * the same bucket, and reset to base/max when the bucket becomes empty.
 	 */
-	if (likely(bucket->tasks))
+	if (likely(bucket->tasks)) {
+		uclamp_rq_bucket_update(rq, p, clamp_id);
 		return;
+	}
 
 	rq_clamp = READ_ONCE(uc_rq->value);
 	/*
