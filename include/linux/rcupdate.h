@@ -126,8 +126,10 @@ static inline void rcu_user_exit(void) { }
 #endif /* CONFIG_NO_HZ_FULL */
 
 #ifdef CONFIG_RCU_NOCB_CPU
+void rcu_nocb_flush_deferred_wakeup(void);
 void rcu_init_nohz(void);
 #else /* #ifdef CONFIG_RCU_NOCB_CPU */
+static inline void rcu_nocb_flush_deferred_wakeup(void) { }
 static inline void rcu_init_nohz(void) { }
 #endif /* #else #ifdef CONFIG_RCU_NOCB_CPU */
 
