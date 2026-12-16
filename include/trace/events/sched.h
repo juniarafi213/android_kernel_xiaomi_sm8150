@@ -419,7 +419,7 @@ TRACE_EVENT(sched_load_balance_nohz_kick,
 		__entry->misfit_task_load	= cpu_rq(cpu)->misfit_task_load;
 		__entry->cpu_overutil		= cpu_overutilized(cpu);
 		__entry->kick_cpu		= kick_cpu;
-		__entry->nohz_flags		= *nohz_flags(kick_cpu);
+		__entry->nohz_flags		= atomic_read(nohz_flags(kick_cpu));
 	),
 
 	TP_printk("cpu=%d nr_run=%u misfit_task_load=%lu overutilized=%d kick_cpu=%d nohz_flags=0x%lx",
@@ -1386,8 +1386,8 @@ TRACE_EVENT(sched_util_est_task,
 		__entry->pid			= tsk->pid;
 		__entry->cpu                    = task_cpu(tsk);
 		__entry->util_avg               = avg->util_avg;
-		__entry->est_enqueued           = avg->util_est.enqueued;
-		__entry->est_ewma               = avg->util_est.ewma;
+		__entry->est_enqueued           = avg->util_est & ~UTIL_AVG_UNCHANGED;
+		__entry->est_ewma               = avg->util_est & ~UTIL_AVG_UNCHANGED;
 	),
 
 	TP_printk("comm=%s pid=%d cpu=%d util_avg=%u util_est_ewma=%u util_est_enqueued=%u",
@@ -1417,7 +1417,7 @@ TRACE_EVENT(sched_util_est_cpu,
 	TP_fast_assign(
 		__entry->cpu			= cpu;
 		__entry->util_avg		= cfs_rq->avg.util_avg;
-		__entry->util_est_enqueued	= cfs_rq->avg.util_est.enqueued;
+		__entry->util_est_enqueued	= cfs_rq->avg.util_est & ~UTIL_AVG_UNCHANGED;
 	),
 
 	TP_printk("cpu=%d util_avg=%u util_est_enqueued=%u",
