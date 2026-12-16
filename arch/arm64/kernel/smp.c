@@ -292,6 +292,7 @@ int __cpu_disable(void)
 	 * and we must not schedule until we're ready to give up the cpu.
 	 */
 	set_cpu_online(cpu, false);
+	remove_cpu_topology(cpu);
 
 	/*
 	 * OK - migrate IRQs away from this CPU
