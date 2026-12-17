@@ -184,6 +184,9 @@ void fie_init_cpu_domain(const struct cpumask *cpus, unsigned int max_freq)
 	for_each_cpu(cpu, cpus)
 		per_cpu(cpu_max_freq, cpu) = max_freq;
 
+	if (per_cpu(domain_throt_data, cpumask_first(cpus)))
+		return;
+
 	t = kzalloc(sizeof(*t), GFP_KERNEL);
 	BUG_ON(!t);
 	memset32(t->cap, UINT_MAX, ARRAY_SIZE(t->cap));
@@ -640,6 +643,8 @@ reset_stats:
 	reset_htd_data(htd);
 }
 
+static DEFINE_PER_CPU(bool, cpu_hw_idle);
+
 static void set_cpu_hw_throttle_idle(int cpu, bool idle)
 {
 	struct throt_data *t = per_cpu(domain_throt_data, cpu);
@@ -648,6 +653,10 @@ static void set_cpu_hw_throttle_idle(int cpu, bool idle)
 		return;
 
 	raw_spin_lock(&t->idle_cpu_lock);
+	if (per_cpu(cpu_hw_idle, cpu) == idle)
+		goto unlock;
+	per_cpu(cpu_hw_idle, cpu) = idle;
+
 	if (idle) {
 		/*
 		 * Clear the measured hardware throttle for the CPU domain when
@@ -661,6 +670,7 @@ static void set_cpu_hw_throttle_idle(int cpu, bool idle)
 	} else {
 		t->idle_cpus--;
 	}
+unlock:
 	raw_spin_unlock(&t->idle_cpu_lock);
 }
 
