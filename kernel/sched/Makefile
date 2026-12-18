@@ -30,3 +30,4 @@ obj-$(CONFIG_CPU_ISOLATION) += isolation.o
 obj-$(CONFIG_PSI) += psi.o
 obj-$(CONFIG_SCHED_TUNE_UCLAMP_BRIDGE) += tune_uclamp.o
 obj-$(CONFIG_SCHED_TUNE_DUMMY) += tune_dummy.o
+obj-$(CONFIG_SCHED_BORE) += bore.o

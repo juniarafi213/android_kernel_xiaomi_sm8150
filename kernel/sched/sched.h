@@ -2125,6 +2125,7 @@ extern void init_sched_rt_class(void);
 extern void init_sched_fair_class(void);
 
 extern void reweight_task(struct task_struct *p, const struct load_weight *lw);
+extern void set_load_weight(struct task_struct *p, bool update_load);
 
 extern void resched_curr(struct rq *rq);
 extern void resched_cpu(int cpu);
@@ -2247,6 +2248,10 @@ extern const_debug unsigned int sysctl_sched_nr_migrate;
 extern const_debug unsigned int sysctl_sched_migration_cost;
 
 extern unsigned int sysctl_sched_base_slice;
+#ifdef CONFIG_SCHED_BORE
+extern unsigned int sysctl_sched_min_base_slice;
+extern void sched_update_min_base_slice(void);
+#endif /* CONFIG_SCHED_BORE */
 #ifdef CONFIG_SCHED_HRTICK
 
 /*
