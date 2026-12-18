@@ -284,6 +284,7 @@ static int alarmtimer_suspend(struct device *dev)
 	struct rtc_device *rtc;
 	unsigned long flags;
 	struct rtc_time tm;
+	struct timerqueue_node *soonest = NULL;
 
 	spin_lock_irqsave(&freezer_delta_lock, flags);
 	min = freezer_delta;
@@ -313,12 +314,23 @@ static int alarmtimer_suspend(struct device *dev)
 			expires = next->expires;
 			min = delta;
 			type = i;
+			soonest = next;
 		}
 	}
 	if (min == 0)
 		return 0;
 
 	if (ktime_to_ns(min) < 2 * NSEC_PER_SEC) {
+		if (soonest) {
+			struct alarm *a = container_of(soonest, struct alarm, node);
+
+			pr_info_ratelimited("alarmtimer: short alarm %lldms type=%d owner=%ps\n",
+					    ktime_to_ms(min), type,
+					    (void *)a->function);
+		} else {
+			pr_info_ratelimited("alarmtimer: short alarm %lldms type=%d owner=?\n",
+					    ktime_to_ms(min), type);
+		}
 		__pm_wakeup_event(ws, ktime_to_ms(min) + 1);
 		return -EBUSY;
 	}

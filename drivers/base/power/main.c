@@ -1255,6 +1255,8 @@ int dpm_noirq_suspend_devices(pm_message_t state)
 		error = async_error;
 
 	if (error) {
+		pr_err("PM: noirq suspend error %d (async=%d)\n", error,
+		       async_error);
 		suspend_stats.failed_suspend_noirq++;
 		dpm_save_failed_step(SUSPEND_SUSPEND_NOIRQ);
 	}
