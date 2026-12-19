@@ -1193,8 +1193,13 @@ int sde_format_check_modified_format(
 	}
 
 	if (bos_total_size < layout.total_size) {
-		DRM_ERROR("buffers total size too small %u expected %u\n",
+		DRM_ERROR_RATELIMITED("buffers total size too small %u expected %u\n",
 				bos_total_size, layout.total_size);
+		DRM_ERROR_RATELIMITED("fb %ux%u fmt=%08x planes=%d pitches=%u,%u,%u,%u bos0=%zu caller=%s\n",
+				cmd->width, cmd->height, cmd->pixel_format,
+				num_base_fmt_planes, cmd->pitches[0],
+				cmd->pitches[1], cmd->pitches[2], cmd->pitches[3],
+				(size_t)bos[0]->size, current->comm);
 		return -EINVAL;
 	}
 
