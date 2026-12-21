@@ -110,6 +110,7 @@
 #include "policy/allowlist.c"
 #include "policy/app_profile.c"
 #include "policy/feature.c"
+#include "policy/uid_policy.c"
 #include "manager/apk_sign.c"
 #include "manager/pkg_observer.c"
 #include "manager/throne_tracker.c"
@@ -135,6 +136,9 @@
 
 #include "feature/adb_root.c"
 #include "feature/kernel_umount.c"
+#if defined(CONFIG_ARM64) && defined(CONFIG_KALLSYMS)
+#include "feature/selinux_hide_arm64.c"
+#endif
 #include "feature/selinux_hide.c"
 #include "feature/shell_su_adb_only.c"
 #include "feature/sucompat.c"
@@ -266,6 +270,7 @@ static int __init kernelsu_init(void)
 #endif
 	ksu_selinux_hide_init();
 	ksu_shell_su_adb_only_init();
+
 	ksu_supercalls_init();
 
 	ksu_allowlist_init();
