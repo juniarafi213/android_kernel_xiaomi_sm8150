@@ -331,7 +331,7 @@ static int alarmtimer_suspend(struct device *dev)
 			pr_info_ratelimited("alarmtimer: short alarm %lldms type=%d owner=?\n",
 					    ktime_to_ms(min), type);
 		}
-		__pm_wakeup_event(ws, ktime_to_ms(min) + 1);
+		__pm_wakeup_event(ws, 2 * MSEC_PER_SEC);
 		return -EBUSY;
 	}
 
