@@ -781,6 +781,23 @@ int power_supply_uevent(struct device *dev, struct kobj_uevent_env *env)
 		struct device_attribute *attr;
 		char *line;
 
+#ifdef CONFIG_MACH_XIAOMI_VAYU
+		/*
+		 * Leave room for the device path and SEQNUM in BMS events.
+		 * Raw pack data and the cycle histogram remain in sysfs.
+		 */
+		if (psy->desc->type == POWER_SUPPLY_TYPE_BMS) {
+			switch (psy->desc->properties[j]) {
+			case POWER_SUPPLY_PROP_ROMID:
+			case POWER_SUPPLY_PROP_DS_STATUS:
+			case POWER_SUPPLY_PROP_PAGE0_DATA:
+			case POWER_SUPPLY_PROP_CYCLE_COUNTS:
+				continue;
+			default:
+				break;
+			}
+		}
+#endif
 		attr = &power_supply_attrs[psy->desc->properties[j]];
 
 		ret = power_supply_show_property(dev, attr, prop_buf);
@@ -798,6 +815,19 @@ int power_supply_uevent(struct device *dev, struct kobj_uevent_env *env)
 		if (line)
 			*line = 0;
 
+#ifdef CONFIG_MACH_XIAOMI_VAYU
+		/* Keep the event usable even with unusually long BMS values. */
+		if (psy->desc->type == POWER_SUPPLY_TYPE_BMS &&
+		    (env->envp_idx + 2 >= ARRAY_SIZE(env->envp) ||
+		     env->buflen + sizeof("POWER_SUPPLY_=") +
+		     strlen(attr->attr.name) + strlen(prop_buf) +
+		     sizeof("SEQNUM=18446744073709551615") > sizeof(env->buf))) {
+			dev_dbg_ratelimited(dev, "No uevent space for %s\n",
+					    attr->attr.name);
+			ret = 0;
+			continue;
+		}
+#endif
 		attrname = kstruprdup(attr->attr.name, GFP_KERNEL);
 		if (!attrname) {
 			ret = -ENOMEM;
