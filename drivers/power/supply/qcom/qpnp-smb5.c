@@ -2404,6 +2404,13 @@ static int smb5_dc_get_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
 		rc = smblib_get_prop_dc_voltage_max(chg, val);
 		break;
+#if defined(CONFIG_MACH_XIAOMI_SM8150) && defined(CONFIG_MACH_XIAOMI_VAYU)
+	case POWER_SUPPLY_PROP_INPUT_VOLTAGE_REGULATION:
+	case POWER_SUPPLY_PROP_REAL_TYPE:
+	case POWER_SUPPLY_PROP_DC_RESET:
+		/* Keep the DC sysfs ABI, but omit unavailable wireless data. */
+		return -ENODATA;
+#endif
 #if defined(CONFIG_MACH_XIAOMI_SM8150) && !(defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU))
 	case POWER_SUPPLY_PROP_INPUT_VOLTAGE_REGULATION:
 		smb5_get_prop_input_voltage_regulation(chg, val);
