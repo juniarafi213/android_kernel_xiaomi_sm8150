@@ -18,6 +18,7 @@
 #include "sde_connector.h"
 #include "sde_encoder.h"
 #include <linux/backlight.h>
+#include <linux/irq.h>
 #include <linux/string.h>
 #include "dsi_drm.h"
 #include "dsi_display.h"
@@ -1901,7 +1902,7 @@ static irqreturn_t esd_err_irq_handle(int irq, void *data)
 	bool panel_on = false;
 	struct dsi_display *display;
 
-	if (!c_conn && !c_conn->display) {
+	if (!c_conn || !c_conn->display) {
 		return IRQ_HANDLED;
 	}
 
@@ -2389,16 +2390,21 @@ struct drm_connector *sde_connector_init(struct drm_device *dev,
 		}
 
 #if defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU)
-		/* register esd irq and enable it after panel enabled */
+		/* The DSI bridge owns the first enable, after panel init. */
 		if (dsi_display && dsi_display->panel &&
-			dsi_display->panel->esd_config.esd_err_irq_gpio > 0) {
-			rc = request_threaded_irq(dsi_display->panel->esd_config.esd_err_irq,
-							NULL, esd_err_irq_handle,
-							dsi_display->panel->esd_config.esd_err_irq_flags,
-							"esd_err_irq", c_conn);
+		    dsi_display->panel->esd_config.esd_err_irq > 0) {
+			struct drm_panel_esd_config *esd =
+				&dsi_display->panel->esd_config;
+			int irq = esd->esd_err_irq;
+
+			esd->esd_irq_enabled = false;
+			irq_set_status_flags(irq, IRQ_NOAUTOEN);
+			rc = request_threaded_irq(irq, NULL, esd_err_irq_handle,
+					esd->esd_err_irq_flags, "esd_err_irq", c_conn);
+			irq_clear_status_flags(irq, IRQ_NOAUTOEN);
 			if (rc < 0) {
-				pr_err("%s: request irq %d failed\n", __func__, dsi_display->panel->esd_config.esd_err_irq);
-					dsi_display->panel->esd_config.esd_err_irq = 0;
+				pr_err("ESD irq %d request failed: %d\n", irq, rc);
+				esd->esd_err_irq = 0;
 			}
 		}
 #endif

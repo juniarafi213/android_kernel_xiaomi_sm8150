@@ -883,19 +883,18 @@ int dsi_panel_esd_irq_ctrl(struct dsi_panel *panel,
 	mutex_lock(&panel->panel_lock);
 
 	esd_config = &panel->esd_config;
-	if (gpio_is_valid(esd_config->esd_err_irq_gpio)) {
-		if (esd_config->esd_err_irq) {
-			if (enable) {
-				desc = irq_to_desc(esd_config->esd_err_irq);
-				if (!irq_settings_is_level(desc))
-					desc->istate &= ~IRQS_PENDING;
-				enable_irq(esd_config->esd_err_irq);
-				pr_info("panel esd irq is enable\n");
-			} else {
-				disable_irq_nosync(esd_config->esd_err_irq);
-				pr_info("panel esd irq is disable\n");
-			}
+	if (gpio_is_valid(esd_config->esd_err_irq_gpio) &&
+	    esd_config->esd_err_irq > 0 &&
+	    esd_config->esd_irq_enabled != enable) {
+		if (enable) {
+			desc = irq_to_desc(esd_config->esd_err_irq);
+			if (!irq_settings_is_level(desc))
+				desc->istate &= ~IRQS_PENDING;
+			enable_irq(esd_config->esd_err_irq);
+		} else {
+			disable_irq_nosync(esd_config->esd_err_irq);
 		}
+		esd_config->esd_irq_enabled = enable;
 	}
 
 	mutex_unlock(&panel->panel_lock);
