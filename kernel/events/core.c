@@ -8655,7 +8655,7 @@ static struct pmu perf_tracepoint = {
 	.events_across_hotplug = 1,
 };
 
-#if defined(CONFIG_KPROBE_EVENTS) || defined(CONFIG_UPROBE_EVENTS)
+#if defined(CONFIG_KPROBE_EVENTS) || defined(CONFIG_PERF_UPROBE_PMU)
 /*
  * Flags in config, used by dynamic PMU kprobe and uprobe
  * The flags should match following PMU_FORMAT_ATTR().
@@ -8722,7 +8722,7 @@ static int perf_kprobe_event_init(struct perf_event *event)
 }
 #endif /* CONFIG_KPROBE_EVENTS */
 
-#ifdef CONFIG_UPROBE_EVENTS
+#ifdef CONFIG_PERF_UPROBE_PMU
 static int perf_uprobe_event_init(struct perf_event *event);
 static struct pmu perf_uprobe = {
 	.task_ctx_nr	= perf_sw_context,
@@ -8757,7 +8757,7 @@ static int perf_uprobe_event_init(struct perf_event *event)
 
 	return 0;
 }
-#endif /* CONFIG_UPROBE_EVENTS */
+#endif /* CONFIG_PERF_UPROBE_PMU */
 
 static inline void perf_tp_register(void)
 {
@@ -8765,7 +8765,7 @@ static inline void perf_tp_register(void)
 #ifdef CONFIG_KPROBE_EVENTS
 	perf_pmu_register(&perf_kprobe, "kprobe", -1);
 #endif
-#ifdef CONFIG_UPROBE_EVENTS
+#ifdef CONFIG_PERF_UPROBE_PMU
 	perf_pmu_register(&perf_uprobe, "uprobe", -1);
 #endif
 }
@@ -8874,7 +8874,7 @@ static inline bool perf_event_is_tracing(struct perf_event *event)
 	if (event->pmu == &perf_kprobe)
 		return true;
 #endif
-#ifdef CONFIG_UPROBE_EVENTS
+#ifdef CONFIG_PERF_UPROBE_PMU
 	if (event->pmu == &perf_uprobe)
 		return true;
 #endif

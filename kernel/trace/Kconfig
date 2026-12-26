@@ -525,6 +525,14 @@ config UPROBE_EVENTS
 	  This option is required if you plan to use perf-probe subcommand
 	  of perf tools on user space applications.
 
+config PERF_UPROBE_PMU
+	bool "Direct perf uprobe PMU"
+	depends on UPROBE_EVENTS
+	default y
+	help
+	  Register the uprobe event source for direct perf events. Disabling
+	  this keeps tracefs uprobes and their tracepoint interface available.
+
 config BPF_EVENTS
 	depends on BPF_SYSCALL
 	depends on (KPROBE_EVENTS || UPROBE_EVENTS) && PERF_EVENTS
