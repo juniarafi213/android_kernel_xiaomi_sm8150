@@ -938,7 +938,19 @@ probe_event_enable(struct trace_uprobe *tu, struct trace_event_file *file,
 		goto err_flags;
 
 	tu->consumer.filter = filter;
-	tu->inode = d_real_inode(tu->path.dentry);
+	/*
+	 * perf_uprobe_init() creates a local trace_uprobe with an inode
+	 * reference, while tracefs-created probes keep the path. The old
+	 * code unconditionally dereferenced path.dentry here, which is NULL
+	 * for the perf path and can panic in d_real().
+	 */
+	if (!tu->inode) {
+		if (!tu->path.dentry) {
+			ret = -EINVAL;
+			goto err_buffer;
+		}
+		tu->inode = d_real_inode(tu->path.dentry);
+	}
 	ret = uprobe_register(tu->inode, tu->offset, &tu->consumer);
 	if (ret)
 		goto err_buffer;
