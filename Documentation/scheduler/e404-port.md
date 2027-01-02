@@ -141,13 +141,31 @@ tidak mengganti algoritma scheduler.
 
 ## Status validasi
 
-Validasi masih berlangsung. Build integrasi lokal dihentikan pada 2 Januari
-2027 untuk memindahkan beban kompilasi ke GitHub Actions. Percobaan Actions
-53252760472 berhasil mengonfigurasi kernel dan mengompilasi objek, lalu gagal
-saat linking vmlinux karena nr_cpu_ids dan switch_mode. Kedua dependensi itu
-sudah diadaptasi seperti poin 15-16; build ulang diperlukan untuk memvalidasi
-perbaikannya. Artifact boot yang siap digunakan belum tersedia. Kompilasi saja
-belum membuktikan kernel dapat boot atau stabil untuk gaming.
+Build integrasi lokal dihentikan pada 2 Januari 2027 untuk memindahkan beban
+kompilasi ke GitHub Actions. Percobaan 53252760472 gagal saat linking vmlinux
+karena nr_cpu_ids dan switch_mode. Perbaikan pada poin 15-16 berada pada commit
+279df6c14fa3cf1a6e1e063fbb914251d9a4370c.
+
+Build Actions 53255154915 untuk commit tersebut BERHASIL pada 2 Januari 2027.
+Job berjalan 11 menit 59 detik; linking vmlinux dan pembuatan Image selesai.
+Artifact diagnostik memiliki errors.txt kosong. Audit konfigurasi efektif
+menunjukkan 64 opsi scheduler cocok dengan donor dan ThinLTO aktif.
+
+Output mentah telah diunduh ke
+/home/jun/e404-scheduler-port/artifacts/actions-53255154915/.
+Image berukuran 51.390.488 byte; header ARM64 valid. SHA-256 Image:
+
+    3e0caaaf6184a07b3d138bd7c4178c965c49c97b5d6ad0794b7b388771fb9213
+
+Empat DTB dasar, satu overlay vayu, dan dtbo.img juga tersedia; header serta
+batas ukuran payload diperiksa dan checksum disimpan pada SHA256SUMS. dtbo.img
+hasil make berisi 13 overlay; packaging khusus vayu harus membuat image DTBO
+dari vayu-sm8150-overlay.dtbo seperti workflow packaging utama. Hasil ini belum
+dipaketkan sebagai ZIP flashable.
+
+Log dan laporan validasi lokal:
+/home/jun/e404-scheduler-port/audit/actions-53255154915/.
+Boot perangkat, stabilitas, thermal dan performa gaming belum diuji.
 
 ## Pengujian perangkat
 
