@@ -172,12 +172,45 @@ ZIP lolos pemeriksaan CRC, checksum payload dan permission installer.
 
 Log dan laporan validasi lokal:
 /home/jun/e404-scheduler-port/audit/actions-53255154915/.
-Boot perangkat, stabilitas, thermal dan performa gaming belum diuji.
+Boot pertama build berikutnya gagal; hasil pemeriksaan ada di bawah.
+Stabilitas, thermal dan performa gaming belum dapat diuji.
+
+### Perbaikan boot pertama
+
+Build Actions 53259181066 berhasil menghasilkan ZIP AnyKernel3 untuk source
+16e367aee1e33e4f2533633de0b1cec7df47595c dan mengirimkannya melalui Telegram.
+Pengujian perangkat pada 2 Januari 2027 berhenti pada logo POCO.
+console-ramoops-0 dari recovery mengonfirmasi kernel tersebut sempat
+menjalankan init, lalu mengalami Oops pada 1,833340 detik:
+
+    Unable to handle kernel paging request at virtual address 7fbea64078
+    pc : kthread_is_per_cpu+0x10/0x30
+    lr : load_balance+0xd90/0x17e0
+
+Pemanggil baru dalam can_migrate_task() memeriksa semua task, sedangkan
+kthread_is_per_cpu() target masih memakai to_kthread() lama yang menganggap
+task pasti kernel thread. WARN_ON tidak menghentikan pembacaan set_child_tid;
+pointer userspace kemudian dibaca sebagai struct kthread. Perbaikan
+mengimpor __to_kthread() donor dan menggunakannya pada kthread_is_per_cpu()
+agar task non-kthread dikembalikan sebagai NULL tanpa dereference pointer.
+
+Warning terpisah pada topology_parse_cpu_capacity() disebabkan clk_put()
+dipanggil untuk error pointer dari of_clk_get(). Pemanggilan clk_put() kini
+berada di dalam pemeriksaan clock valid; fallback freq_factor tetap dipakai
+ketika clock CPU tidak tersedia.
+
+Reproducer host yang mengekstrak helper source mereproduksi SIGSEGV versi
+lama dan lolos enam kasus klasifikasi dengan perbaikan, termasuk pointer
+task userspace yang tidak dapat diakses. Ini bukan uji scheduler perangkat.
+Perbaikan tetap membutuhkan build GitHub Actions dan uji boot ulang.
+Log asli, patch diagnosis dan reproducer tersimpan lokal di
+/home/jun/e404-scheduler-port/audit/boot-failure-20270102/.
 
 ## Pengujian perangkat
 
-Belum dilakukan: adb devices -l belum mendeteksi perangkat pada pemeriksaan
-2 Januari 2027. Setelah artefak tersedia:
+Perangkat vayu sudah terdeteksi melalui ADB recovery pada 2 Januari 2027.
+Log boot gagal telah diamankan; perbaikan belum diuji boot di perangkat.
+Setelah artefak perbaikan tersedia:
 
 1. Simpan boot image yang diketahui berfungsi; catat ROM/firmware dan kernel
    pembanding. Pastikan mekanisme pemulihan perangkat tersedia sebelum flash.
