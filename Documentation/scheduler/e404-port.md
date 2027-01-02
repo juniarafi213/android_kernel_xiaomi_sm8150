@@ -37,7 +37,8 @@ fragment pada workflow build yang ada tetap dapat digunakan.
 | Preemption/tick | PREEMPT, HZ=250, NO_HZ_IDLE, HRTICK |
 | Group scheduling | CGROUP_SCHED aktif; FAIR_GROUP_SCHED, RT_GROUP_SCHED dan CFS_BANDWIDTH nonaktif |
 | WALT/core_ctl | tidak digunakan |
-| PSI/CPU isolation | nonaktif, mengikuti donor |
+| PSI | aktif untuk kompatibilitas lmkd ROM perangkat |
+| CPU isolation | nonaktif, mengikuti donor |
 | Scheduler debug/statistics | nonaktif, mengikuti konfigurasi efektif donor |
 | Compiler mode | Clang ThinLTO, simbol target CONFIG_THINLTO |
 
@@ -205,6 +206,33 @@ task userspace yang tidak dapat diakses. Ini bukan uji scheduler perangkat.
 Perbaikan tetap membutuhkan build GitHub Actions dan uji boot ulang.
 Log asli, patch diagnosis dan reproducer tersimpan lokal di
 /home/jun/e404-scheduler-port/audit/boot-failure-20270102/.
+
+### Kompatibilitas PSI dan statistik proc
+
+Build perbaikan c855865963fbb7ca46a70bb8616718926ba5d08d berhasil pada
+Actions 53263322033. Pada perangkat, kernel melewati crash sebelumnya dan
+Android akhirnya melaporkan sys.boot_completed=1, tetapi layar tetap hitam
+dengan ANR SystemUI, launcher dan layanan lain.
+
+Logcat menunjukkan lmkd berulang kali keluar dengan pesan No kernel psi
+monitor support dan Failed to initialize PSI monitors. /proc/pressure tidak
+tersedia dan init.svc.lmkd terus restarting. CONFIG_PSI diaktifkan kembali
+seperti konfigurasi dasar target, dengan PSI_DEFAULT_DISABLED nonaktif.
+Ini penyimpangan yang diperlukan dari konfigurasi donor untuk mendukung
+layanan ROM yang terpasang; bukan penggantian algoritma scheduler. PSI
+per-cgroup tetap mengikuti opsi boot cgroup_disable=pressure yang ada,
+sedangkan monitor global /proc/pressure tetap dapat digunakan.
+
+Pemeriksaan juga menemukan /proc/loadavg mencetak jumlah task runnable
+negatif sangat besar. API nr_running()/nr_iowait() kini mengembalikan
+unsigned int, tetapi pemanggil proc lama masih memakai format long.
+Format loadavg/stat disesuaikan menjadi unsigned int agar ABI teks proc
+tetap benar. Nilai negatif itu sendiri bukan bukti counter runqueue rusak.
+
+PSI yang hilang adalah kegagalan layanan yang terkonfirmasi. Belum terbukti
+bahwa ini satu-satunya penyebab layar hitam atau ANR; build berikutnya
+memerlukan pengujian boot dan pemeriksaan log lagi. Diagnostik tersimpan di
+/home/jun/e404-scheduler-port/audit/bootanimation-20270102/.
 
 ## Pengujian perangkat
 
