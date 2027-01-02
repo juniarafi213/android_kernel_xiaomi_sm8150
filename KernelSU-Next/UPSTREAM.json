@@ -12,6 +12,7 @@
     "optional seccomp filter_count field",
     "use existing kvcalloc backport",
     "defer LSM package tracking until directory locks are released",
-    "manual su logging separates kernel filename from user argv (native/compat)"
+    "manual su logging separates kernel filename from user argv (native/compat)",
+    "use the target __poll_t backport instead of redefining the type"
   ]
 }

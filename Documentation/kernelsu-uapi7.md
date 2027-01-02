@@ -40,7 +40,8 @@ hook manual tanpa mengaktifkan backend tersebut.
   tidak membuka file saat rename masih memegang lock direktori.
 - Log su pada hook manual membedakan filename kernel dengan argv
   userspace, termasuk aplikasi 32-bit; argv tidak didereferensikan
-  sebagai array pointer kernel. kvcalloc memakai backport target.
+  sebagai array pointer kernel. kvcalloc dan tipe __poll_t memakai
+  backport target, tanpa mendefinisikan ulang tipe berdasarkan versi kernel.
 - Dependensi SELinux dinyatakan dalam Kconfig. Tidak ada perubahan pada
   scheduler, governor, PSI, thermal atau konfigurasi performa.
 
