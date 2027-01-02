@@ -237,7 +237,7 @@ ifeq ($(shell grep -q "atomic_t filter_count;" $(srctree)/include/linux/seccomp.
 ccflags-y += -DKSU_HAS_SECCOMP_FILTER_COUNT
 endif
 
-ifeq ($(shell grep -q "void \*kvcalloc(" $(srctree)/include/linux/mm.h; echo $$?),0)
+ifeq ($(shell grep -wq "kvcalloc" $(srctree)/include/linux/mm.h; echo $$?),0)
 ccflags-y += -DKSU_HAS_KVCALLOC
 endif
 
