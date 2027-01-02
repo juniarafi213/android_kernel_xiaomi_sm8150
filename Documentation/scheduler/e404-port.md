@@ -85,6 +85,14 @@ algoritma WALT atau boost SchedTune lama sedang berjalan.
 14. Kapasitas CASS setelah thermal pressure dibatasi minimal satu agar pembagi
     tetap valid. Cooling CPU tidak memakai state frekuensi nol dari mekanisme
     isolasi lama.
+15. Header cpumask target memakai nr_cpu_ids dinamis. Definisi, inisialisasi
+    dan parameter boot nr_cpus pada kernel/smp.c mengikuti target, termasuk
+    ketika NR_CPUS=8. Optimisasi konstanta donor tidak dipakai sebagian.
+16. Penulisan scaling_min_freq/scaling_max_freq memakai jalur validasi policy
+    CPUFreq target. Pembatasan donor yang mengabaikan penulisan minimum dan
+    mengharuskan switch_mode thermal khusus untuk maksimum dihapus. Variabel
+    switch_mode thermal target tetap privat; CPU cooling, LMh, serta validasi
+    frekuensi driver tetap berlaku.
 
 ## Uji build melalui GitHub Actions
 
@@ -134,11 +142,12 @@ tidak mengganti algoritma scheduler.
 ## Status validasi
 
 Validasi masih berlangsung. Build integrasi lokal dihentikan pada 2 Januari
-2027 untuk memindahkan beban kompilasi ke GitHub Actions. Error kompatibilitas
-yang ditemukan pada percobaan lokal sudah ditangani, tetapi belum tervalidasi
-ulang melalui build lengkap. Artifact boot yang siap digunakan belum tersedia.
-Kompilasi objek scheduler saja belum membuktikan kernel dapat boot atau stabil
-untuk gaming.
+2027 untuk memindahkan beban kompilasi ke GitHub Actions. Percobaan Actions
+53252760472 berhasil mengonfigurasi kernel dan mengompilasi objek, lalu gagal
+saat linking vmlinux karena nr_cpu_ids dan switch_mode. Kedua dependensi itu
+sudah diadaptasi seperti poin 15-16; build ulang diperlukan untuk memvalidasi
+perbaikannya. Artifact boot yang siap digunakan belum tersedia. Kompilasi saja
+belum membuktikan kernel dapat boot atau stabil untuk gaming.
 
 ## Pengujian perangkat
 
