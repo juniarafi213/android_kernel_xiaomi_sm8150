@@ -114,8 +114,13 @@ Workflow memakai ubuntu-24.04, Clang r563880c pada commit
 35ead62d26eca5ac9ad98ed6e879b2e89b697ac3, ThinLTO, dan tambahan swap 8 GiB.
 Log, identitas source/toolchain, dan konfigurasi efektif disimpan sebagai
 artifact diagnostik selama 14 hari, termasuk ketika kompilasi gagal.
-Output Image/DTB/DTBO mentah hanya diunggah bila build berhasil. Tidak ada
-notifikasi Telegram, pembuatan release, atau packaging ZIP flashable.
+Output Image/DTB/DTBO mentah hanya diunggah bila build berhasil. Sejak commit
+workflow f5410ed, build berikutnya juga otomatis mengemas ZIP AnyKernel3 dan
+SHA-256 sebagai artifact selama 30 hari. Opsi send_telegram (default aktif)
+mengirim ZIP ke grup melalui bot apabila secrets TELEGRAM_BOT_TOKEN dan
+TELEGRAM_CHAT_ID tersedia pada repository workflow; TELEGRAM_MESSAGE_THREAD_ID
+opsional untuk topic grup. Panduan ada di ci/README.md repository workflow.
+Tidak ada pembuatan release otomatis.
 
 ## Build
 
@@ -160,8 +165,10 @@ Image berukuran 51.390.488 byte; header ARM64 valid. SHA-256 Image:
 Empat DTB dasar, satu overlay vayu, dan dtbo.img juga tersedia; header serta
 batas ukuran payload diperiksa dan checksum disimpan pada SHA256SUMS. dtbo.img
 hasil make berisi 13 overlay; packaging khusus vayu harus membuat image DTBO
-dari vayu-sm8150-overlay.dtbo seperti workflow packaging utama. Hasil ini belum
-dipaketkan sebagai ZIP flashable.
+dari vayu-sm8150-overlay.dtbo seperti workflow packaging utama. Hasil build
+ini telah dipaketkan menjadi ZIP AnyKernel3 di
+/home/jun/e404-scheduler-port/packages/SM8150-vayu-E404-279df6c14fa3-test-20270102.zip.
+ZIP lolos pemeriksaan CRC, checksum payload dan permission installer.
 
 Log dan laporan validasi lokal:
 /home/jun/e404-scheduler-port/audit/actions-53255154915/.
