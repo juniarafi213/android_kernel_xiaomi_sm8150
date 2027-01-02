@@ -1,0 +1,17 @@
+{
+  "repository": "https://github.com/KernelSU-Next/KernelSU-Next",
+  "branch": "legacy",
+  "commit": "aff55cb161b41be6668079b32db9b8609c7640fa",
+  "uapi_version": 7,
+  "reported_driver_version": 33337,
+  "source_archive_sha256": "952004c2aa768020c0a91dcfed2b95829c2871d83332ecbef313029eed197f43",
+  "integration": "built-in manual hooks for Linux 4.14",
+  "local_changes": [
+    "Kconfig SELinux dependency",
+    "Kbuild pinned version, no automatic source edits, manual preinit disabled",
+    "optional seccomp filter_count field",
+    "use existing kvcalloc backport",
+    "defer LSM package tracking until directory locks are released",
+    "manual su logging separates kernel filename from user argv (native/compat)"
+  ]
+}
