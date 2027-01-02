@@ -340,3 +340,9 @@ config PM_GENERIC_DOMAINS_OF
 
 config CPU_PM
 	bool
+
+config ENERGY_MODEL
+	bool "Energy Model for CPUs"
+	depends on SMP && CPU_FREQ
+	help
+	  Energy cost tables used by the scheduler and CPU cooling.

@@ -37,6 +37,7 @@
 
 #include <trace/events/thermal.h>
 
+#define USE_LMH_DEV	0
 /*
  * Cooling state <-> CPUFreq frequency
  *
@@ -174,9 +175,6 @@ static unsigned long get_level(struct cpufreq_cooling_device *cpufreq_cdev,
 static int cpufreq_cooling_pm_notify(struct notifier_block *nb,
 				unsigned long mode, void *_unused)
 {
-	struct cpufreq_cooling_device *cpufreq_cdev, *next;
-	unsigned int cpu;
-
 	switch (mode) {
 	case PM_HIBERNATION_PREPARE:
 	case PM_RESTORE_PREPARE:
@@ -186,31 +184,6 @@ static int cpufreq_cooling_pm_notify(struct notifier_block *nb,
 	case PM_POST_HIBERNATION:
 	case PM_POST_RESTORE:
 	case PM_POST_SUSPEND:
-		list_for_each_entry_safe(cpufreq_cdev, next, &cpufreq_cdev_list,
-						node) {
-			if (cpufreq_cdev->cpu_id == -1)
-				continue;
-			mutex_lock(&core_isolate_lock);
-			if (cpufreq_cdev->cpufreq_state ==
-				cpufreq_cdev->max_level) {
-				cpu = cpufreq_cdev->cpu_id;
-				/*
-				 * Unlock this lock before calling
-				 * schedule_isolate. as this could lead to
-				 * deadlock with hotplug path.
-				 */
-				mutex_unlock(&core_isolate_lock);
-				if (cpu_online(cpu) &&
-					!cpumask_test_and_set_cpu(cpu,
-					&cpus_isolated_by_thermal)) {
-					if (sched_isolate_cpu(cpu))
-						cpumask_clear_cpu(cpu,
-						&cpus_isolated_by_thermal);
-				}
-				continue;
-			}
-			mutex_unlock(&core_isolate_lock);
-		}
 
 		atomic_set(&in_suspend, 0);
 		break;
@@ -237,12 +210,6 @@ static int cpufreq_hp_offline(unsigned int offline_cpu)
 				offline_cpu != cpufreq_cdev->cpu_id)
 			continue;
 
-		mutex_lock(&core_isolate_lock);
-		if ((cpufreq_cdev->cpufreq_state == cpufreq_cdev->max_level) &&
-			(cpumask_test_and_clear_cpu(offline_cpu,
-			&cpus_isolated_by_thermal)))
-			sched_unisolate_cpu_unlocked(offline_cpu);
-		mutex_unlock(&core_isolate_lock);
 		break;
 	}
 	mutex_unlock(&cooling_list_lock);
@@ -300,11 +267,7 @@ static int cpufreq_thermal_notifier(struct notifier_block *nb,
 	unsigned long clipped_freq = ULONG_MAX, floor_freq = 0;
 	struct cpufreq_cooling_device *cpufreq_cdev;
 
-#ifdef CONFIG_MACH_XIAOMI_SM8150
 	if (event != CPUFREQ_THERMAL)
-#else
-	if (event != CPUFREQ_INCOMPATIBLE)
-#endif
 		return NOTIFY_DONE;
 
 	mutex_lock(&cooling_list_lock);
@@ -335,26 +298,22 @@ static int cpufreq_thermal_notifier(struct notifier_block *nb,
 	 * Similarly, if policy minimum set by the user is less than
 	 * the floor_frequency, then adjust the policy->min.
 	 */
-#ifdef CONFIG_MACH_XIAOMI_SM8150
 	cpufreq_verify_within_limits(policy, floor_freq, clipped_freq);
-#else
-	if (policy->max > clipped_freq || policy->min < floor_freq)
-		cpufreq_verify_within_limits(policy, floor_freq, clipped_freq);
-#endif
 	mutex_unlock(&cooling_list_lock);
 
 	return NOTIFY_OK;
 }
 
-#ifdef CONFIG_MACH_XIAOMI_SM8150
 void cpu_limits_set_level(unsigned int cpu, unsigned int max_freq)
 {
 	struct cpufreq_cooling_device *cpufreq_cdev;
 	struct thermal_cooling_device *cdev;
+	unsigned int cdev_cpu;
 	unsigned int level;
 
 	list_for_each_entry(cpufreq_cdev, &cpufreq_cdev_list, node) {
-		if (cpufreq_cdev->id == cpu) {
+		sscanf(cpufreq_cdev->cdev->type, "thermal-cpufreq-%d", &cdev_cpu);
+		if (cdev_cpu == cpu) {
 			for (level = 0; level < cpufreq_cdev->max_level; level++) {
 				int target_freq = cpufreq_cdev->freq_table[level].frequency;
 				if (max_freq >= target_freq) {
@@ -370,7 +329,6 @@ void cpu_limits_set_level(unsigned int cpu, unsigned int max_freq)
 		}
 	}
 }
-#endif
 
 /**
  * update_freq_table() - Update the freq table with power numbers
@@ -701,80 +659,30 @@ static int cpufreq_set_cur_state(struct thermal_cooling_device *cdev,
 {
 	struct cpufreq_cooling_device *cpufreq_cdev = cdev->devdata;
 	unsigned int clip_freq;
-	unsigned long prev_state;
-	struct device *cpu_dev;
-	int ret = 0;
-	int cpu = 0;
+	struct cpumask *cpus;
 
 	/* Request state should be less than max_level */
 	if (WARN_ON(state > cpufreq_cdev->max_level))
-#ifdef CONFIG_MACH_XIAOMI_SM8150
 		state = cpufreq_cdev->max_level;
-#else
-		return -EINVAL;
-#endif
 
 	/* Check if the old cooling action is same as new cooling action */
 	if (cpufreq_cdev->cpufreq_state == state)
 		return 0;
 
-	mutex_lock(&core_isolate_lock);
-	cpu = (cpufreq_cdev->cpu_id == -1) ?
-		cpufreq_cdev->policy->cpu : cpufreq_cdev->cpu_id;
-	prev_state = cpufreq_cdev->cpufreq_state;
-	cpufreq_cdev->cpufreq_state = state;
-	mutex_unlock(&core_isolate_lock);
-	/* If state is the last, isolate the CPU */
-	if (state == cpufreq_cdev->max_level) {
-		if (cpu_online(cpu) &&
-			(!cpumask_test_and_set_cpu(cpu,
-			&cpus_isolated_by_thermal))) {
-			if (sched_isolate_cpu(cpu))
-				cpumask_clear_cpu(cpu,
-					&cpus_isolated_by_thermal);
-		}
-		cpumask_set_cpu(cpu, &cpus_in_max_cooling_level);
-		blocking_notifier_call_chain(&cpu_max_cooling_level_notifer,
-					     1, (void *)(long)cpu);
-		return ret;
-	} else if ((prev_state == cpufreq_cdev->max_level)
-			&& (state < cpufreq_cdev->max_level)) {
-		if (cpumask_test_and_clear_cpu(cpu, &cpus_pending_online)) {
-			cpu_dev = get_cpu_device(cpu);
-			ret = device_online(cpu_dev);
-			if (ret)
-				pr_err("CPU:%d online error:%d\n", cpu, ret);
-			goto update_frequency;
-		} else if (cpumask_test_and_clear_cpu(cpu,
-			&cpus_isolated_by_thermal)) {
-			sched_unisolate_cpu(cpu);
-		}
-		cpumask_clear_cpu(cpu, &cpus_in_max_cooling_level);
-		blocking_notifier_call_chain(&cpu_max_cooling_level_notifer,
-					     0, (void *)(long)cpu);
-	}
-update_frequency:
 	clip_freq = cpufreq_cdev->freq_table[state].frequency;
 	cpufreq_cdev->cpufreq_state = state;
 	cpufreq_cdev->clipped_freq = clip_freq;
 
-#ifdef CONFIG_MACH_XIAOMI_SM8150
-	get_online_cpus();
-	cpufreq_update_policy(cpu);
-	put_online_cpus();
-#else
+	cpus = cpufreq_cdev->policy->related_cpus;
+	arch_update_thermal_pressure(cpus, clip_freq);
+
 	/* Check if the device has a platform mitigation function that
 	 * can handle the CPU freq mitigation, if not, notify cpufreq
 	 * framework.
 	 */
-	if (cpufreq_cdev->plat_ops) {
-		if (cpufreq_cdev->plat_ops->ceil_limit)
-			cpufreq_cdev->plat_ops->ceil_limit(cpu,
-						clip_freq);
-	} else {
-		cpufreq_update_policy(cpu);
-	}
-#endif
+	get_online_cpus();
+	cpufreq_update_policy(cpufreq_cdev->policy->cpu);
+	put_online_cpus();
 
 	return 0;
 }
@@ -1060,8 +968,8 @@ __cpufreq_cooling_register(struct device_node *np,
 		}
 	}
 
-	/* Last level will indicate the core will be isolated. */
-	cpufreq_cdev->max_level = i + 1;
+	/* Cooling now uses real frequency states, without an isolation sentinel. */
+	cpufreq_cdev->max_level = i;
 
 	cpufreq_cdev->freq_table = kmalloc_array(cpufreq_cdev->max_level,
 					sizeof(*cpufreq_cdev->freq_table),
@@ -1084,7 +992,7 @@ __cpufreq_cooling_register(struct device_node *np,
 		 cpufreq_cdev->id);
 
 	/* Fill freq-table in descending order of frequencies */
-	for (i = 0, freq = -1; i < cpufreq_cdev->max_level; i++) {
+	for (i = 0, freq = -1; i <= cpufreq_cdev->max_level; i++) {
 		freq = find_next_max(policy->freq_table, freq);
 		cpufreq_cdev->freq_table[i].frequency = freq;
 
@@ -1095,8 +1003,6 @@ __cpufreq_cooling_register(struct device_node *np,
 			pr_debug("%s: freq:%u KHz\n", __func__, freq);
 	}
 
-	/* Max level index is for core isolation, set this level as zero */
-	cpufreq_cdev->freq_table[cpufreq_cdev->max_level].frequency = 0;
 
 	if (capacitance) {
 		cpufreq_cdev->plat_get_static_power = plat_static_func;
@@ -1131,11 +1037,7 @@ __cpufreq_cooling_register(struct device_node *np,
 	list_add(&cpufreq_cdev->node, &cpufreq_cdev_list);
 	mutex_unlock(&cooling_list_lock);
 
-#ifdef CONFIG_MACH_XIAOMI_SM8150
 	if (first)
-#else
-	if (first && !cpufreq_cdev->plat_ops)
-#endif
 		cpufreq_register_notifier(&thermal_cpufreq_notifier_block,
 					  CPUFREQ_POLICY_NOTIFIER);
 	if (!cpuhp_registered) {
@@ -1328,16 +1230,9 @@ void cpufreq_cooling_unregister(struct thermal_cooling_device *cdev)
 
 	if (last) {
 		unregister_pm_notifier(&cpufreq_cooling_pm_nb);
-#ifdef CONFIG_MACH_XIAOMI_SM8150
 		cpufreq_unregister_notifier(
 				&thermal_cpufreq_notifier_block,
 				CPUFREQ_POLICY_NOTIFIER);
-#else
-		if (!cpufreq_cdev->plat_ops)
-			cpufreq_unregister_notifier(
-					&thermal_cpufreq_notifier_block,
-					CPUFREQ_POLICY_NOTIFIER);
-#endif
 	}
 
 	thermal_cooling_device_unregister(cpufreq_cdev->cdev);

@@ -419,7 +419,7 @@ TRACE_EVENT(sched_load_balance_nohz_kick,
 		__entry->misfit_task_load	= cpu_rq(cpu)->misfit_task_load;
 		__entry->cpu_overutil		= cpu_overutilized(cpu);
 		__entry->kick_cpu		= kick_cpu;
-		__entry->nohz_flags		= *nohz_flags(kick_cpu);
+		__entry->nohz_flags		= atomic_read(nohz_flags(kick_cpu));
 	),
 
 	TP_printk("cpu=%d nr_run=%u misfit_task_load=%lu overutilized=%d kick_cpu=%d nohz_flags=0x%lx",
@@ -945,18 +945,6 @@ struct cfs_rq *__trace_sched_group_cfs_rq(struct sched_entity *se)
 }
 #endif /* CREATE_TRACE_POINTS */
 
-#ifdef CONFIG_SCHED_WALT
-extern unsigned int sysctl_sched_use_walt_cpu_util;
-extern unsigned int sysctl_sched_use_walt_task_util;
-extern unsigned int sched_ravg_window;
-extern unsigned int walt_disabled;
-
-#define walt_util(util_var, demand_sum) {\
-	u64 sum = demand_sum << SCHED_CAPACITY_SHIFT;\
-	do_div(sum, sched_ravg_window);\
-	util_var = (typeof(util_var))sum;\
-	}
-#endif
 
 /*
  * Tracepoint for cfs_rq load tracking:
@@ -972,32 +960,22 @@ TRACE_EVENT(sched_load_cfs_rq,
 		__dynamic_array(char,		path,
 				__trace_sched_path(cfs_rq, NULL, 0)	)
 		__field(	unsigned long,	load			)
+		//__field(	unsigned long,	rbl_load		)
 		__field(	unsigned long,	util			)
-		__field(	unsigned long,	util_pelt          	)
-		__field(	unsigned long,	util_walt          	)
 	),
 
 	TP_fast_assign(
 		__entry->cpu	= __trace_sched_cpu(cfs_rq, NULL);
 		__trace_sched_path(cfs_rq, __get_dynamic_array(path),
 				   __get_dynamic_array_len(path));
-		__entry->load	= cfs_rq->runnable_load_avg;
+		__entry->load	= cfs_rq->avg.load_avg;
+		//__entry->rbl_load 	= cfs_rq->avg.runnable_load_avg;
 		__entry->util	= cfs_rq->avg.util_avg;
-		__entry->util_pelt = cfs_rq->avg.util_avg;
-		__entry->util_walt = 0;
-#ifdef CONFIG_SCHED_WALT
-		if (&cfs_rq->rq->cfs == cfs_rq) {
-			walt_util(__entry->util_walt,
-				  cfs_rq->rq->prev_runnable_sum);
-			if (!walt_disabled && sysctl_sched_use_walt_cpu_util)
-				__entry->util = __entry->util_walt;
-		}
-#endif
 	),
 
-	TP_printk("cpu=%d path=%s load=%lu util=%lu util_pelt=%lu util_walt=%lu",
-		  __entry->cpu, __get_str(path), __entry->load, __entry->util,
-		  __entry->util_pelt, __entry->util_walt)
+	TP_printk("cpu=%d path=%s load=%lu util=%lu",
+		  __entry->cpu, __get_str(path), __entry->load,
+		  __entry->util)
 );
 
 /*
@@ -1018,11 +996,10 @@ TRACE_EVENT(sched_load_rt_rq,
 
 	TP_fast_assign(
 		__entry->cpu	= cpu;
-		__entry->util	= rt_rq->avg.util_avg;
 	),
 
-	TP_printk("cpu=%d util=%lu", __entry->cpu,
-		  __entry->util)
+	TP_printk("cpu=%d ", __entry->cpu
+		  )
 );
 
 /*
@@ -1061,14 +1038,6 @@ TRACE_EVENT(sched_load_se,
 		__entry->util = se->avg.util_avg;
 		__entry->util_pelt  = __entry->util;
 		__entry->util_walt  = 0;
-#ifdef CONFIG_SCHED_WALT
-		if (!se->my_q) {
-			struct task_struct *p = container_of(se, struct task_struct, se);
-			__entry->util_walt = p->ravg.demand / (sched_ravg_window >> SCHED_CAPACITY_SHIFT);
-			if (!walt_disabled && sysctl_sched_use_walt_task_util)
-				__entry->util = __entry->util_walt;
-		}
-#endif
 	),
 
 	TP_printk("cpu=%d path=%s comm=%s pid=%d load=%lu util=%lu util_pelt=%lu util_walt=%u",
@@ -1154,6 +1123,8 @@ TRACE_EVENT(core_ctl_eval_need,
 		  __entry->old_need, __entry->new_need, __entry->updated)
 );
 
+#ifdef CONFIG_SCHED_WALT
+#ifdef CONFIG_SCHED_WALT
 TRACE_EVENT(core_ctl_set_busy,
 
 	TP_PROTO(unsigned int cpu, unsigned int busy,
@@ -1177,6 +1148,9 @@ TRACE_EVENT(core_ctl_set_busy,
 		  __entry->cpu, __entry->busy, __entry->old_is_busy,
 		  __entry->is_busy, __entry->high_irqload)
 );
+#endif
+#endif
+
 
 TRACE_EVENT(core_ctl_set_boost,
 
@@ -1221,71 +1195,6 @@ TRACE_EVENT(core_ctl_update_nr_need,
 	TP_printk("cpu=%d nr_need=%d prev_misfit_need=%d nrrun=%d max_nr=%d nr_prev_assist=%d",
 		__entry->cpu, __entry->nr_need, __entry->prev_misfit_need,
 		__entry->nrrun, __entry->max_nr, __entry->nr_prev_assist)
-);
-
-/*
- * Tracepoint for schedtune_tasks_update
- */
-TRACE_EVENT(sched_tune_tasks_update,
-
-	TP_PROTO(struct task_struct *tsk, int cpu, int tasks, int idx,
-		int boost, int max_boost, u64 group_ts),
-
-	TP_ARGS(tsk, cpu, tasks, idx, boost, max_boost, group_ts),
-
-	TP_STRUCT__entry(
-		__array( char,	comm,	TASK_COMM_LEN	)
-		__field( pid_t,		pid		)
-		__field( int,		cpu		)
-		__field( int,		tasks		)
-		__field( int,		idx		)
-		__field( int,		boost		)
-		__field( int,		max_boost	)
-		__field( u64,		group_ts	)
-	),
-
-	TP_fast_assign(
-		memcpy(__entry->comm, tsk->comm, TASK_COMM_LEN);
-		__entry->pid		= tsk->pid;
-		__entry->cpu 		= cpu;
-		__entry->tasks		= tasks;
-		__entry->idx 		= idx;
-		__entry->boost		= boost;
-		__entry->max_boost	= max_boost;
-		__entry->group_ts	= group_ts;
-	),
-
-	TP_printk("pid=%d comm=%s "
-			"cpu=%d tasks=%d idx=%d boost=%d max_boost=%d timeout=%llu",
-		__entry->pid, __entry->comm,
-		__entry->cpu, __entry->tasks, __entry->idx,
-		__entry->boost, __entry->max_boost,
-		__entry->group_ts)
-);
-
-/*
- * Tracepoint for schedtune_boostgroup_update
- */
-TRACE_EVENT(sched_tune_boostgroup_update,
-
-	TP_PROTO(int cpu, int variation, int max_boost),
-
-	TP_ARGS(cpu, variation, max_boost),
-
-	TP_STRUCT__entry(
-		__field( int,	cpu		)
-		__field( int,	variation	)
-		__field( int,	max_boost	)
-	),
-
-	TP_fast_assign(
-		__entry->cpu		= cpu;
-		__entry->variation	= variation;
-		__entry->max_boost	= max_boost;
-	),
-
-	TP_printk("cpu=%d variation=%d max_boost=%d",
-		__entry->cpu, __entry->variation, __entry->max_boost)
 );
 
 /*
@@ -1417,8 +1326,8 @@ TRACE_EVENT(sched_util_est_task,
 		__entry->pid			= tsk->pid;
 		__entry->cpu                    = task_cpu(tsk);
 		__entry->util_avg               = avg->util_avg;
-		__entry->est_enqueued           = avg->util_est.enqueued;
-		__entry->est_ewma               = avg->util_est.ewma;
+		__entry->est_enqueued           = avg->util_est & ~UTIL_AVG_UNCHANGED;
+		__entry->est_ewma               = avg->util_est & ~UTIL_AVG_UNCHANGED;
 	),
 
 	TP_printk("comm=%s pid=%d cpu=%d util_avg=%u util_est_ewma=%u util_est_enqueued=%u",
@@ -1448,7 +1357,7 @@ TRACE_EVENT(sched_util_est_cpu,
 	TP_fast_assign(
 		__entry->cpu			= cpu;
 		__entry->util_avg		= cfs_rq->avg.util_avg;
-		__entry->util_est_enqueued	= cfs_rq->avg.util_est.enqueued;
+		__entry->util_est_enqueued	= cfs_rq->avg.util_est;
 	),
 
 	TP_printk("cpu=%d util_avg=%u util_est_enqueued=%u",
@@ -1458,47 +1367,32 @@ TRACE_EVENT(sched_util_est_cpu,
 );
 
 TRACE_EVENT(sched_cpu_util,
-
 	TP_PROTO(int cpu),
-
 	TP_ARGS(cpu),
-
 	TP_STRUCT__entry(
-		__field(unsigned int, cpu			)
-		__field(unsigned int, nr_running		)
-		__field(long, cpu_util				)
-		__field(long, cpu_util_cum			)
-		__field(unsigned int, capacity_curr		)
-		__field(unsigned int, capacity			)
-		__field(unsigned int, capacity_orig		)
-		__field(int, idle_state				)
-		__field(u64, irqload				)
-		__field(int, online				)
-		__field(int, isolated				)
-		__field(int, reserved				)
-		__field(int, high_irq_load			)
+		__field(unsigned int, cpu)
+		__field(unsigned int, nr_running)
+		__field(unsigned long, cpu_util)
+		__field(unsigned long, capacity)
+		__field(unsigned long, capacity_orig)
+		__field(unsigned long, thermal_pressure)
+		__field(int, online)
 	),
-
 	TP_fast_assign(
-		__entry->cpu			= cpu;
-		__entry->nr_running		= cpu_rq(cpu)->nr_running;
-		__entry->cpu_util		= cpu_util(cpu);
-		__entry->cpu_util_cum		= cpu_util_cum(cpu, 0);
-		__entry->capacity_curr		= capacity_curr_of(cpu);
-		__entry->capacity		= capacity_of(cpu);
-		__entry->capacity_orig		= capacity_orig_of(cpu);
-		__entry->idle_state		= idle_get_state_idx(cpu_rq(cpu));
-		__entry->irqload		= sched_irqload(cpu);
-		__entry->online			= cpu_online(cpu);
-		__entry->isolated		= cpu_isolated(cpu);
-		__entry->reserved		= is_reserved(cpu);
-		__entry->high_irq_load		= sched_cpu_high_irqload(cpu);
+		__entry->cpu = cpu;
+		__entry->nr_running = cpu_rq(cpu)->nr_running;
+		__entry->cpu_util = cpu_rq(cpu)->cfs.avg.util_avg;
+		__entry->capacity = cpu_rq(cpu)->cpu_capacity;
+		__entry->capacity_orig = arch_scale_cpu_capacity(cpu);
+		__entry->thermal_pressure = arch_scale_thermal_pressure(cpu);
+		__entry->online = cpu_online(cpu);
 	),
-
-	TP_printk("cpu=%d nr_running=%d cpu_util=%ld cpu_util_cum=%ld capacity_curr=%u capacity=%u capacity_orig=%u idle_state=%d irqload=%llu online=%u, isolated=%u, reserved=%u, high_irq_load=%u",
-		__entry->cpu, __entry->nr_running, __entry->cpu_util, __entry->cpu_util_cum, __entry->capacity_curr, __entry->capacity, __entry->capacity_orig, __entry->idle_state, __entry->irqload,
-		__entry->online, __entry->isolated, __entry->reserved, __entry->high_irq_load)
+	TP_printk("cpu=%u nr_running=%u cpu_util=%lu capacity=%lu capacity_orig=%lu thermal_pressure=%lu online=%d",
+		  __entry->cpu, __entry->nr_running, __entry->cpu_util,
+		  __entry->capacity, __entry->capacity_orig,
+		  __entry->thermal_pressure, __entry->online)
 );
+
 
 TRACE_EVENT(sched_energy_diff,
 
@@ -1539,11 +1433,10 @@ TRACE_EVENT(sched_task_util,
 
 	TP_PROTO(struct task_struct *p, int next_cpu, int backup_cpu,
 		int target_cpu, bool sync, bool need_idle, int fastpath,
-		bool placement_boost, int rtg_cpu, u64 start_t,
-		bool stune_boosted),
+		bool placement_boost, int rtg_cpu, u64 start_t),
 
 	TP_ARGS(p, next_cpu, backup_cpu, target_cpu, sync, need_idle, fastpath,
-		placement_boost, rtg_cpu, start_t, stune_boosted),
+		placement_boost, rtg_cpu, start_t),
 
 	TP_STRUCT__entry(
 		__field(int, pid			)
@@ -1559,7 +1452,6 @@ TRACE_EVENT(sched_task_util,
 		__field(int, placement_boost		)
 		__field(int, rtg_cpu			)
 		__field(u64, latency			)
-		__field(bool, stune_boosted		)
 	),
 
 	TP_fast_assign(
@@ -1576,20 +1468,19 @@ TRACE_EVENT(sched_task_util,
 		__entry->placement_boost	= placement_boost;
 		__entry->rtg_cpu		= rtg_cpu;
 		__entry->latency		= (sched_clock() - start_t);
-		__entry->stune_boosted		= stune_boosted;
 	),
 
-	TP_printk("pid=%d comm=%s util=%lu prev_cpu=%d next_cpu=%d backup_cpu=%d target_cpu=%d sync=%d need_idle=%d fastpath=%d placement_boost=%d rtg_cpu=%d latency=%llu stune_boosted=%d",
+	TP_printk("pid=%d comm=%s util=%lu prev_cpu=%d next_cpu=%d backup_cpu=%d target_cpu=%d sync=%d need_idle=%d fastpath=%d placement_boost=%d rtg_cpu=%d latency=%llu",
 		__entry->pid, __entry->comm, __entry->util, __entry->prev_cpu,
 		__entry->next_cpu, __entry->backup_cpu, __entry->target_cpu,
 		__entry->sync, __entry->need_idle, __entry->fastpath,
-		__entry->placement_boost, __entry->rtg_cpu, __entry->latency,
-		__entry->stune_boosted)
+		__entry->placement_boost, __entry->rtg_cpu, __entry->latency)
 )
 
 /*
  * Tracepoint for sched_get_nr_running_avg
  */
+#ifdef CONFIG_SCHED_WALT
 TRACE_EVENT(sched_get_nr_running_avg,
 
 	TP_PROTO(int cpu, int nr, int nr_misfit, int nr_max),
@@ -1613,6 +1504,8 @@ TRACE_EVENT(sched_get_nr_running_avg,
 	TP_printk("cpu=%d nr=%d nr_misfit=%d nr_max=%d",
 		__entry->cpu, __entry->nr, __entry->nr_misfit, __entry->nr_max)
 );
+#endif
+
 
 /*
  * sched_isolate - called when cores are isolated/unisolated
@@ -1649,8 +1542,6 @@ TRACE_EVENT(sched_isolate,
 		__entry->requested_cpu, __entry->isolated_cpus,
 		__entry->time, __entry->isolate)
 );
-
-#include "walt.h"
 
 #endif /* CONFIG_SMP */
 

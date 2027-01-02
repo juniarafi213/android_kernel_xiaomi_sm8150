@@ -51,6 +51,7 @@
 #define ARM64_WORKAROUND_1742098		31
 #define ARM64_HAS_CRC32				32
 
-#define ARM64_NCAPS				33
+#define ARM64_HAS_AMU_EXTN			43
+#define ARM64_NCAPS				44
 
 #endif /* __ASM_CPUCAPS_H */

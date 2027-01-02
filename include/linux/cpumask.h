@@ -486,6 +486,19 @@ static inline int cpumask_subset(const struct cpumask *src1p,
 						  nr_cpumask_bits);
 }
 
+/* First CPU common to three masks, preserving arbitrary NR_CPUS support. */
+static inline unsigned int
+cpumask_first_and_and(const struct cpumask *a, const struct cpumask *b,
+		      const struct cpumask *c)
+{
+	unsigned int cpu;
+
+	for_each_cpu_and(cpu, a, b)
+		if (cpumask_test_cpu(cpu, c))
+			return cpu;
+	return nr_cpu_ids;
+}
+
 /**
  * cpumask_empty - *srcp == 0
  * @srcp: the cpumask to that all cpus < nr_cpu_ids are clear.
